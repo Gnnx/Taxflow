@@ -1,0 +1,97 @@
+name: Preview build (draft release)
+
+# Builds the portable Windows app from the branch you dispatch on and attaches it
+# to a **draft** release. A draft release is visible only to people with push
+# access to the repository: no tag is created, nothing appears on the public
+# Releases page, and `latest` is untouched — so a build can be handed over for
+# testing without shipping a version.
+#
+#   gh workflow run "Preview build (draft release)" --ref <branch>
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Draft tag name (created only if the draft is published)
+        required: true
+        default: preview-build
+      title:
+        description: Title shown on the draft release
+        required: true
+        default: Preview build — draft, not an update
+
+permissions:
+  contents: write
+
+jobs:
+  preview:
+    name: Portable Windows zip (draft)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          npm ci --no-audit --no-fund 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+
+      - name: Build the API and the web app
+        shell: pwsh
+        run: |
+          npm run build 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
+
+      - name: Assemble the portable download
+        shell: pwsh
+        run: |
+          npm run portable 2>&1 | Tee-Object -FilePath build.log -Append
+          if ($LASTEXITCODE -ne 0) { throw "npm run portable failed" }
+
+      - name: Check the result
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem artifacts -Filter '*windows-x64.zip' | Select-Object -First 1
+          if (-not $zip) { throw "no windows zip was produced" }
+          if ($zip.Length -lt 50MB) { throw "the zip is only $($zip.Length) bytes" }
+          Get-ChildItem artifacts -Filter '*windows-x64*' | Format-Table Name, Length
+
+      - name: Attach it to a draft release (visible only to the owner)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ inputs.title }}
+          draft: true
+          prerelease: false
+          body: |
+            Draft build from `${{ github.ref_name }}` at `${{ github.sha }}`.
+
+            This is a **draft**: it is not published, no tag was created, and it does
+            not appear on the public Releases page. Download, extract, then
+            double-click `TAXFLOW AI.cmd`.
+
+            Commit message: ${{ github.event.head_commit.message }}
+          files: |
+            artifacts/taxflow-ai-*-windows-x64.zip
+            artifacts/taxflow-ai-*-windows-x64.zip.sha256
+
+      - name: Report a failure on the commit
+        if: failure()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (Test-Path build.log) {
+            $tail = (Get-Content build.log -Tail 250) -join "`n"
+          } else {
+            $tail = "no build.log was written"
+          }
+          $body = "The preview build failed for ${{ github.sha }}.`n`n``````n$tail`n``````"
+          $body | Out-File -Encoding utf8 failure.md
+          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" --field body="$body"
