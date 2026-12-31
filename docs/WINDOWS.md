@@ -1,5 +1,42 @@
 # Running TAXFLOW AI on Windows
 
+## Option A — the app, with nothing to install (recommended)
+
+1. Open <https://github.com/Gnnx/Taxflow/releases/latest> and download
+   **`taxflow-ai-<version>-windows-x64.zip`** (~105 MB — it carries its own Node runtime).
+2. Right-click the ZIP → **Extract All**. Extract it somewhere you can write to:
+   Desktop, Documents, `C:\TAXFLOW`. Not `C:\Program Files`.
+3. Double-click **`TAXFLOW AI.cmd`**. The window that opens is the app's log; your browser
+   opens by itself at <http://localhost:3000> in about 20 seconds (longer the very first
+   time, while the demo database is created).
+4. Optional, once: **`ADD DESKTOP SHORTCUT.cmd`** puts a *TAXFLOW AI* icon on the Desktop
+   and in the Start menu, so you never touch a command prompt again.
+
+Sign in with `besnik.gashi@example.com` / `Taxflow!2026` (the other five demo logins are
+listed in `README-FIRST.txt` inside the folder).
+
+| Inside the folder | What it is |
+| --- | --- |
+| `TAXFLOW AI.cmd` | starts everything, opens the browser |
+| `TAXFLOW AI (no window).vbs` | same, without the black window; stop it with `STOP TAXFLOW AI.cmd` |
+| `ADD DESKTOP SHORTCUT.cmd` | Desktop + Start-menu icon |
+| `STOP TAXFLOW AI.cmd` | stops the no-window variant |
+| `data\` | your database, uploaded documents, log and generated keys |
+| `runtime\node.exe` | the Node runtime — this is why nothing needs installing |
+| `README-FIRST.txt` | the same instructions, offline |
+
+Things to expect:
+
+- **SmartScreen / "Windows protected your PC"** — the launchers are unsigned. *More info*
+  → *Run anyway*; nothing leaves your machine.
+- **Firewall prompt** — the app listens on `127.0.0.1` only, so you can deny it.
+- **Antivirus may mention the `.vbs`** — use `TAXFLOW AI.cmd` if it does.
+- **Reset the demo data** — close the app and delete the `data` folder.
+- **The app moved to another port** — it picks the next free port and prints the address;
+  `data\url.txt` always holds the current one.
+
+## Option B — from source
+
 Everything in this repository now runs from `npm` on Windows — no bash, no WSL, no
 Git Bash, no Docker required. If a terminal told you `'bash' is not recognized` or
 `npm.ps1 cannot be loaded`, that was the old launcher; it is gone.
