@@ -7,6 +7,7 @@ import { CoreModule } from './core/core.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthGuard } from './auth/auth.guard';
 import { IdentityModule } from './identity/identity.module';
+import { PlatformModule } from './platform/platform.module';
 import { RulesModule } from './rules/rules.module';
 import { TaxModule } from './tax/tax.module';
 import { DocumentsModule } from './invoices/documents.module';
@@ -36,6 +37,7 @@ import { HealthController } from './health.controller';
     CoreModule,
     AuthModule,
     IdentityModule,
+    PlatformModule,
     RulesModule,
     TaxModule,
     DocumentsModule,

@@ -180,7 +180,28 @@ UI shows when you open a computation.
 
 ## 8. Screens
 
-`/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/audit` hash-chained log · `/institution` aggregate institutional view.
+`/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/audit` hash-chained log · `/institution` aggregate institutional view · `/admin` platform console (see below).
 
 Albanian is the default language with English as a peer; the switch in the header
 persists in a cookie and the assistant answers in the chosen language.
+
+### The platform console (`/admin`)
+
+`PLATFORM_ADMIN` is the one role that is not tied to a tenant, and `/admin` is
+what it gets instead of a workspace. From there an administrator:
+
+* **registers a corporate** — type, registered name, NUI, VAT registration,
+  municipality, industry, plus the owner's name, email and (optionally) a first
+  password. The tenant, the owner account, the membership, the default settings
+  and a welcome notification are created in one transaction;
+* **sees every organisation** with its owner, member count, document count and
+  outstanding tax, filtered by name, NUI, owner email or status;
+* **suspends or reactivates** an organisation — a suspended organisation keeps
+  every row it owns but can no longer sign in or call the API (`TENANT_SUSPENDED`);
+* **reads the audit trail** of these actions, which is written into the affected
+  organisation's hash chain with the administrator's identity.
+
+What it deliberately cannot do is open a client's invoices, documents or tax
+computations: cross-tenant reads need a time-boxed support grant, not a role.
+
+`admin@taxflow.example` / `Taxflow!2026` is the seeded platform administrator.

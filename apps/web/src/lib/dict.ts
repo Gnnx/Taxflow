@@ -17,6 +17,7 @@ export interface Dictionary {
   navSettings: string;
   navAudit: string;
   navInstitution: string;
+  navPlatform: string;
   institutionalBanner: string;
   signOut: string;
   language: string;
@@ -174,6 +175,7 @@ export const en: Dictionary = {
   navSettings: 'Settings',
   navAudit: 'Audit log',
   navInstitution: 'Institution',
+  navPlatform: 'Platform',
   institutionalBanner: 'Institutional view — every access is logged.',
   signOut: 'Sign out',
   language: 'Language',
@@ -321,6 +323,7 @@ export const sq: Dictionary = {
   navSettings: 'Cilësimet',
   navAudit: 'Regjistri i auditimit',
   navInstitution: 'Institucioni',
+  navPlatform: 'Platforma',
   institutionalBanner: 'Pamje institucionale — çdo qasje regjistrohet.',
   signOut: 'Shkëputu',
   language: 'Gjuha',

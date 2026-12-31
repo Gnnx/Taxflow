@@ -33,7 +33,8 @@ export function LoginForm({ locale, dict, expired }: { locale: Locale; dict: Dic
         body: JSON.stringify({ email, password, ...(totp ? { totp } : {}) }),
       });
       if (!response.ok) {
-        setError(dict.signInError);
+        const body = (await response.json().catch(() => ({}))) as { message?: string };
+        setError(body.message || dict.signInError);
         setBusy(false);
         return;
       }
