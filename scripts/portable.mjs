@@ -29,10 +29,21 @@ const stage = path.join(work, folderName);
 const cache = path.join(work, 'cache');
 const target = path.join(ROOT, 'artifacts', `taxflow-ai-${version}-windows-x64.zip`);
 
+/**
+ * Runs a command and stops on failure.
+ *
+ * On Windows `npm` is `npm.cmd`, and Node refuses to spawn a .cmd without a
+ * shell (spawnSync npm.cmd EINVAL). So the command is joined into a single
+ * quoted string and handed to cmd.exe there; elsewhere it is spawned directly.
+ */
 function run(command, commandArgs, options = {}) {
-  const result = spawnSync(command, commandArgs, { cwd: ROOT, stdio: 'inherit', ...options });
+  const quote = (value) => (/[\s"]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+  const result = IS_WINDOWS
+    ? spawnSync([command, ...commandArgs.map(quote)].join(' '), { cwd: ROOT, stdio: 'inherit', shell: true, ...options })
+    : spawnSync(command, commandArgs, { cwd: ROOT, stdio: 'inherit', ...options });
   if (result.error) fail(`could not run ${command}`, result.error.message);
   if (result.status !== 0) fail(`${command} ${commandArgs.join(' ')} failed`, `exit code ${result.status}`);
+  return result;
 }
 
 // ------------------------------------------------------------------- 1. build
@@ -78,9 +89,14 @@ for (const dir of ['apps/api/dist', 'apps/web/.next']) {
 // ------------------------------------------------- 3. dependencies for win32
 log('installing the production dependencies for Windows (npm ci --os=win32)');
 const installArgs = ['ci', '--omit=dev', '--os=win32', '--cpu=x64', '--ignore-scripts', '--no-audit', '--no-fund'];
-const install = spawnSync(npm, installArgs, { cwd: stage, stdio: 'inherit' });
+const install = spawnSync(npm, installArgs, {
+  cwd: stage,
+  stdio: 'inherit',
+  ...(IS_WINDOWS ? { shell: true } : {}),
+});
+if (install.error) fail('could not run npm', install.error.message);
 if (install.status !== 0) {
-  log('the --os/--cpu flags were refused by this npm — installing without them');
+  log('that npm refused --os/--cpu — installing the dependencies without them');
   run(npm, ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stage });
 }
 
