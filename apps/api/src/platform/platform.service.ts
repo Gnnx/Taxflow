@@ -309,7 +309,7 @@ export class PlatformService {
           tenant!.id,
           user.id,
           'Organisation created',
-          `${legalName} is ready. Upload the first invoices or import the opening balances.`,
+          `${legalName} is ready. Open Getting started to see how uploads, review, tax and filings fit together.`,
         ],
       );
 

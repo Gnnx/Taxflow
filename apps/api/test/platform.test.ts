@@ -3,6 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { MIGRATIONS } from '../src/db/migrations';
 import { AuditService } from '../src/audit/audit.service';
 import { PlatformService } from '../src/platform/platform.service';
+import { TenantService } from '../src/identity/tenant.service';
 import type { ConfigService } from '../src/config/config.service';
 import type { DatabaseService } from '../src/db/database.service';
 import type { Principal } from '../src/rbac/request-context';
@@ -17,6 +18,7 @@ describe('platform administration', () => {
   let db: PGlite;
   let platform: PlatformService;
   let audit: AuditService;
+  let database: DatabaseService;
 
   const ADMIN: Principal = {
     userId: '11111111-1111-4111-8111-111111111111',
@@ -52,8 +54,9 @@ describe('platform administration', () => {
       exec: (sql: string) => db.exec(sql),
       tx: async <T>(fn: (client: unknown) => Promise<T>) => fn(adapter),
     };
-    audit = new AuditService(adapter as unknown as DatabaseService);
-    platform = new PlatformService(adapter as unknown as DatabaseService, audit, departments);
+    database = adapter as unknown as DatabaseService;
+    audit = new AuditService(database);
+    platform = new PlatformService(database, audit, departments);
 
     // The administrator's own tenant: an institution, which must never appear in
     // the corporate list.
@@ -189,5 +192,47 @@ describe('platform administration', () => {
     expect(overview.activeOrganisations).toBe(1);
     expect(overview.users).toBe(1);
     expect(overview.byType).toEqual([{ type: 'BUSINESS', count: 1 }]);
+  });
+
+  it('starts a fresh organisation at the first document, and remembers a dismissed guide', async () => {
+    const businessOwner = {
+      legalName: 'Onboarding Test SH.P.K.',
+      type: 'BUSINESS' as const,
+      nui: '899000111',
+      vatRegistered: false,
+      owner: { fullName: 'Blerim Hoxha', email: 'blerim.hoxha@example.com', locale: 'sq' as const },
+      meta: {},
+    };
+    const created = await platform.create(businessOwner, ADMIN);
+
+    const owner: Principal = {
+      ...ADMIN,
+      tenantId: created.tenant.id,
+      tenantType: 'BUSINESS',
+      tenantName: 'Onboarding Test SH.P.K.',
+      role: 'BUSINESS_OWNER',
+      permissions: ['document:read', 'settings:manage'],
+    };
+    const tenant = new TenantService(database, audit);
+
+    const fresh = await tenant.onboarding(owner);
+    expect(fresh.isNew).toBe(true);
+    expect(fresh.done.organisation).toBe(true);
+    expect(fresh.done.upload).toBe(false);
+    expect(fresh.nextStep).toBe('upload');
+    expect(fresh.total).toBe(5);
+    expect(fresh.completed).toBe(0);
+    expect(fresh.tenant.name).toBe('Onboarding Test SH.P.K.');
+
+    // The welcome notification created with the tenant points at the guide.
+    const notification = await db.query<{ title: string; body: string }>(
+      `select title, body from notifications where tenant_id = $1 order by created_at desc limit 1`,
+      [created.tenant.id],
+    );
+    expect(notification.rows[0].body).toContain('Getting started');
+
+    await tenant.updateSettings(owner, 'onboarding', { dismissed: true });
+    const dismissed = await tenant.onboarding(owner);
+    expect(dismissed.dismissed).toBe(true);
   });
 });
