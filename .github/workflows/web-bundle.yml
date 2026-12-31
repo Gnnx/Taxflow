@@ -1,0 +1,67 @@
+name: Web bundle
+
+# Builds the small source bundle you upload to a web host (the one that runs
+# `npm ci && npm run build && npm start` on the server) and attaches it to the
+# release, next to the Windows app. It runs on every tag, and can be dispatched
+# by hand for a tag that was published before this workflow existed.
+#
+#   gh workflow run "Web bundle" -f tag=v1.3.0
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the bundle to
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  bundle:
+    name: Upload bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The bundle script only reads the repository through git, so there is no
+      # dependency install here — that is what keeps this job under a minute.
+      - name: Build the source bundle
+        run: npm run bundle
+
+      - name: Check the result
+        run: |
+          set -euo pipefail
+          ls -l artifacts
+          zip=$(ls artifacts/taxflow-ai-*.zip | head -n 1)
+          if [ ! -s "$zip" ]; then
+            echo "no bundle was produced" >&2
+            exit 1
+          fi
+          unzip -l "$zip" | grep -q 'package.json' || { echo "the bundle has no package.json" >&2; exit 1; }
+          unzip -l "$zip" | grep -q 'apps/web/src/app/admin/page.tsx' || echo "note: this tag predates the platform console"
+          echo "bundle: $zip"
+
+      - name: Attach the bundle to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          files: |
+            artifacts/taxflow-ai-*.zip
+            artifacts/taxflow-ai-*.zip.sha256
+
+      - name: Keep the bundle as a workflow artifact too
+        uses: actions/upload-artifact@v4
+        with:
+          name: taxflow-ai-web-bundle
+          path: artifacts/taxflow-ai-*.zip*
+          if-no-files-found: error
