@@ -10,6 +10,61 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-31
+
+_Fix the storage test on Windows, which was failing the new Windows CI job_
+
+## [1.1.0] - 2026-12-31
+
+_Windows launchers, single-port npm start, upload bundle, storage path fix_
+
+### Added
+
+- **Windows support.** Every launcher is now a Node script — `scripts/dev.mjs`,
+  `ai.mjs`, `reset-demo.mjs`, `release.mjs` — so `npm run dev` works in PowerShell and
+  cmd.exe exactly as it does on macOS and Linux. The old `npm run dev` shelled out to
+  `bash scripts/dev.sh`, which is what produced `'bash' is not recognized as an internal
+  or external command` (and, in an administrator shell, `npm.ps1 cannot be loaded`).
+  The `.sh` files remain as thin wrappers around the Node implementations.
+- **`server.mjs` / `npm start`** — a single-port production entry point: it starts the
+  API on a private port, waits for its health check, optionally starts the Python AI
+  service, and serves the web app on `$PORT`. This is the command a host runs, and the one
+  shape of deployment that works on cPanel/Passenger, Render, Railway or a VPS.
+- **`npm run bundle`** — packages the app for upload: a source zip, or
+  `--with-build` for source plus compiled API and web app, with size and SHA-256 printed.
+  Includes a dependency-free ZIP writer, so bundling needs nothing but Node.
+- **Docs:** [`docs/WINDOWS.md`](docs/WINDOWS.md) (prerequisites, every error message and
+  its fix, data locations) and [`docs/DEPLOY.md`](docs/DEPLOY.md) (host matrix,
+  environment table, cPanel notes, failure modes).
+- `FRAME_ANCESTORS` to allow an explicit set of origins to embed the app, and
+  `NEXT_DIST_DIR` so a production build can sit next to a running dev server.
+- A Windows CI job that installs, runs the API tests and type-checks the web app.
+
+### Changed
+
+- The web production start honours an injected `PORT` instead of pinning 3000.
+- The launchers pin `PGLITE_DATA_DIR` and `STORAGE_DIR` to absolute paths inside the
+  repository, so starting the app from a different directory on Windows no longer creates
+  a second, empty database somewhere else.
+- `npm run reset:demo` refuses to delete the database while the API still holds it, and
+  says so, instead of leaving PGlite with half-deleted files.
+
+### Fixed
+
+- `npm run dev` failing on Windows with `'bash' is not recognized`.
+- The AI virtualenv being looked up at `.venv/bin/python` only — Windows uses
+  `.venv\Scripts\python.exe`, so the AI service never started there.
+- A busy port now reports which port, which service, and how to change it, instead of an
+  `EADDRINUSE` stack trace.
+- The AI service degrades cleanly when Python is absent: `npm run dev` starts the web app
+  and API with `AI_ENABLED=false` instead of failing on the missing interpreter.
+- **An absolute `STORAGE_DIR` was silently ignored.** Document paths were built with
+  `path.join(cwd, STORAGE_DIR)`, which glues an absolute path onto the working directory
+  instead of using it, so uploads configured for a mounted disk landed inside the app
+  folder and would be lost on the next deploy. Now resolved with `path.resolve`, the
+  traversal guard compares against the resolved base with a separator boundary, and three
+  tests cover absolute paths, relative paths and `../` keys.
+
 ## [1.0.0] - 2026-12-31
 
 First complete, deployed-as-a-whole release: the domain core, the web application,
@@ -63,5 +118,7 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.1
+[1.1.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.0.0

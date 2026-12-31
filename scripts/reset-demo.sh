@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Drops the embedded database and re-seeds the demo dataset on next boot.
+# Thin wrapper: the implementation lives in reset-demo.mjs (works on Windows
+# too), and it refuses to delete the database while the API is still holding it.
 set -euo pipefail
-
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
-
-echo "→ stopping a running API (if any)"
-pkill -f "node dist/main.js" 2>/dev/null || true
-sleep 1
-
-echo "→ removing the embedded PGlite data directory and stored documents"
-rm -rf apps/api/.data
-
-echo "→ rebuilding"
-npm run build --workspace @taxflow/api >/dev/null
-
-echo "→ starting the API (it migrates and seeds on boot)"
-(cd apps/api && node dist/main.js)
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+exec node scripts/reset-demo.mjs "$@"

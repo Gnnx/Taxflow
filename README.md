@@ -24,23 +24,45 @@ TAXFLOW AI is a multi-tenant SaaS platform that automates bookkeeping-adjacent t
 | `apps/api` | NestJS core platform API (domain, auth, tax engine, persistence) |
 | `services/ai` | Python/FastAPI AI service (OCR, extraction, assistant, anomaly features) |
 | `infra/` | Docker Compose, Dockerfiles, Render blueprint, production hardening notes |
-| `scripts/` | `dev.sh`, `ai.sh`, `reset-demo.sh`, `release.sh` |
+| `scripts/` | `dev.mjs`, `ai.mjs`, `reset-demo.mjs`, `release.mjs`, `bundle.mjs` (+ thin `.sh` wrappers) |
+| `docs/WINDOWS.md` | Running it on Windows, and what every error message means |
+| `docs/DEPLOY.md` | Uploading it to a host, host requirements, cPanel/Passenger notes |
 | `CHANGELOG.md` | Every released version and what shipped in it |
 
 ## 2. Run it locally
 
+Needs **Node 20+**; Python 3.10+ only for the AI service. The same three commands work in
+PowerShell, cmd.exe, macOS and Linux — there is no bash step anywhere.
+
 ```bash
 npm install            # Node workspaces (web + api)
-npm run dev            # builds the API, then starts AI (:8000), API (:4000) and web (:3000)
+npm run dev            # API :4000, AI service :8000, web :3000
 ```
 
-`npm run dev` creates `services/ai/.venv` and installs the Python dependencies on
-first run. Individual processes: `npm run dev:ai`, `npm run dev:api`, `npm run dev:web`.
-Reset the demo data with `bash scripts/reset-demo.sh`.
+`npm run dev` compiles the API, creates `services/ai/.venv` and installs the Python
+dependencies on first run, then starts all three services with colour-coded logs. Ctrl-C
+stops everything. Individual processes: `npm run dev:api`, `npm run dev:web`,
+`npm run dev:ai`. Reset the demo data with `npm run reset:demo` (stop the API first).
 
-Open <http://localhost:3000>. The web app proxies `/v1/*` to the NestJS API through
-its own route handlers, so the browser only ever talks to one origin and the access
-token never leaves an httpOnly cookie.
+Open <http://localhost:3000>. The web app proxies `/v1/*` to the NestJS API through its
+own route handlers, so the browser only ever talks to one origin and the access token
+never leaves an httpOnly cookie. The dev server binds `0.0.0.0`, so the *Network* address
+it prints also works from a phone on the same Wi-Fi.
+
+**Windows:** see [`docs/WINDOWS.md`](docs/WINDOWS.md) — it covers the prerequisites, the
+execution-policy and PATH traps, port conflicts, and what every error message means. In
+short: install Node LTS with *Add to PATH*, use a **normal** (not administrator) terminal,
+then `npm install && npm run dev`.
+
+Other commands:
+
+```bash
+npm test               # 65 API tests
+npm run build          # production build of the API and the web app
+npm start              # serve the production build on one port (server.mjs)
+npm run bundle         # zip for uploading to a host -> artifacts/
+npm run reset:demo     # wipe and re-seed the demo dataset
+```
 
 The API needs no external services: it runs on embedded PGlite with the data in
 `apps/api/.data` (documents included) and migrates + seeds itself on first boot.
@@ -61,35 +83,35 @@ No external API keys are required: the AI service ships with a deterministic loc
 
 ## 3. Put it on a URL
 
-Three routes to a running site, all using the same images:
-
-**Render blueprint** — `render.com → New → Blueprint`, point it at this repository. It
-reads `infra/render.yaml` and creates PostgreSQL, the API, the AI service and the web app,
-with generated JWT secrets and a private network between them. The web app is the only
-public entry point. Check the service URLs Render assigns and set `CORS_ORIGINS` on the
-API to the web URL once you know it.
-
-**Docker Compose, anywhere** —
+Build the upload package and hand it to any host with **Node 20+**:
 
 ```bash
-cp infra/.env.example infra/.env      # set POSTGRES_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET
-docker compose -f infra/docker-compose.yml up --build
+npm run bundle                  # artifacts/taxflow-ai-<version>.zip
+npm run bundle -- --with-build   # adds the compiled API and web app
 ```
 
-**Any container host** (Fly, Cloud Run, ECS) — build `infra/web.Dockerfile`,
-`infra/api.Dockerfile`, `infra/ai.Dockerfile` from the repository root. The web image
-honours an injected `PORT`; the API reads `PORT`, `DATABASE_URL`, `JWT_SECRET`,
-`JWT_REFRESH_SECRET`, `AI_SERVICE_URL` and `CORS_ORIGINS`. Turn `SEED_DEMO` off and use
-managed PostgreSQL for anything that is not a demo.
+On the host: unpack, `npm install`, `npm run build`, `npm start` — `server.mjs` starts the
+API on a private port and serves the web app on `$PORT`, so there is one public URL and one
+process. The full matrix of options:
 
-`infra/README.md` lists the TLS, secrets, backup and scaling notes that matter before
-real users touch it.
+| You have | Use |
+| --- | --- |
+| Render | `infra/render.yaml` blueprint — PostgreSQL, API, AI and web in one go |
+| Railway / Fly / any Node host taking a zip | the bundle + `npm start` |
+| A VPS | `infra/docker-compose.yml`, 4 services behind a TLS proxy |
+| cPanel / Plesk with a Node.js runner | the `--with-build` bundle, startup file `server.mjs` |
+| Static-only hosting | not possible — the app has a server |
+
+Two honest constraints: the embedded PGlite database needs a persistent disk and a single
+writer (use `DATABASE_URL` with PostgreSQL on a PaaS), and set `JWT_SECRET` /
+`JWT_REFRESH_SECRET` or every restart signs everyone out. [`docs/DEPLOY.md`](docs/DEPLOY.md)
+has the environment table, the cPanel notes and the failure modes.
 
 ### Opening the app while it runs in a sandbox
 
-`npm run dev` binds all three services to `0.0.0.0`, so the web app on port 3000 is
-reachable from outside the machine — the sandbox preview pane shows it. Sign in with any
-demo account below; the password is pre-filled.
+`npm run dev` binds all three services to `0.0.0.0`, so web on 3000 is reachable from
+outside the machine — the sandbox preview pane shows it. Sign in with any demo account
+below; the password is pre-filled.
 
 ## 4. Versions and releases
 

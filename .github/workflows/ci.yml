@@ -52,6 +52,30 @@ jobs:
       - name: Build
         run: npm run build --workspace @taxflow/web
 
+  windows:
+    name: Windows — launchers and web build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Every launcher parses
+        run: |
+          node --check scripts/dev.mjs
+          node --check scripts/ai.mjs
+          node --check scripts/reset-demo.mjs
+          node --check scripts/release.mjs
+          node --check scripts/bundle.mjs
+          node --check server.mjs
+      - name: API tests
+        run: npm test --workspace @taxflow/api
+      - name: Web type check and build
+        run: |
+          npm run build --workspace @taxflow/web
+
   ai:
     name: AI service — imports cleanly
     runs-on: ubuntu-latest

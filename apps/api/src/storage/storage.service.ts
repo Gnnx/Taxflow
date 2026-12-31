@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, normalize } from 'node:path';
+import { dirname, join, normalize, resolve, sep } from 'node:path';
 import { CONFIG, ConfigService } from '../config/config.service';
 import { AppError } from '../common/errors';
 
@@ -38,11 +38,18 @@ export class StorageService {
     }
   }
 
-  /** Prevents path traversal: the resolved path must stay inside the base dir. */
+  /**
+   * Prevents path traversal: the resolved path must stay inside the base dir.
+   * `resolve` (not `join`) so an absolute STORAGE_DIR is honoured — `join` would
+   * glue it onto the working directory, silently writing documents somewhere the
+   * host never mounts (and losing them on the next deploy).
+   */
   private resolvePath(key: string): string {
-    const base = normalize(join(process.cwd(), this.baseDir()));
+    const base = resolve(this.baseDir());
     const path = normalize(join(base, key));
-    if (!path.startsWith(base)) throw AppError.forbidden('STORAGE_KEY_INVALID', 'Invalid storage key');
+    if (path !== base && !path.startsWith(base + sep)) {
+      throw AppError.forbidden('STORAGE_KEY_INVALID', 'Invalid storage key');
+    }
     return path;
   }
 
