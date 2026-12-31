@@ -10,6 +10,10 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-31
+
+_Clarify git clone/git pull for Windows and that the ZIP is not a repository_
+
 ## [1.1.1] - 2026-12-31
 
 _Fix the storage test on Windows, which was failing the new Windows CI job_
@@ -118,7 +122,8 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.2
 [1.1.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.0.0
