@@ -117,6 +117,16 @@ describe('platform administration', () => {
 
     expect(result.owner.temporaryPassword).toBeTruthy();
     expect(result.owner.temporaryPassword!.length).toBeGreaterThanOrEqual(12);
+    // The generated password must satisfy the policy the API enforces on a typed
+    // one: letters *and* digits. A base64 slice failed this ~13% of the time.
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const generated = await create({
+        legalName: `Password Check ${attempt} SH.P.K.`,
+        nui: `83300000${attempt}`,
+        owner: { fullName: 'Password Check', email: `password.check.${attempt}@example.com` },
+      });
+      expect(generated.owner.temporaryPassword).toMatch(/^(?=.*[A-Za-z])(?=.*\d).{12,}$/);
+    }
 
     // It is stored hashed: the clear value never reaches the database.
     const stored = await db.query<{ password_hash: string }>(

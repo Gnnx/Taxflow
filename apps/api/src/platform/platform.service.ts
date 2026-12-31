@@ -400,8 +400,19 @@ export class PlatformService {
 }
 
 function temporaryPassword(): string {
-  // 4×6 hex characters: strong, easy to read out loud, and never reused.
-  return `Tf-${randomBytes(9).toString('base64url').slice(0, 12)}`;
+  // Letters from an alphabet without look-alikes, plus digits, in fixed groups:
+  // readable over the phone, never reused, and *always* satisfies the policy
+  // (a random base64 slice sometimes contains no digit at all, which the policy
+  // rejects — 13% of the time, in fact).
+  const letters = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const pick = (alphabet: string, length: number) => {
+    const bytes = randomBytes(length * 2);
+    let out = '';
+    for (let index = 0; out.length < length; index += 1) out += alphabet[bytes[index] % alphabet.length];
+    return out;
+  };
+  return `Tf-${pick(letters, 4)}-${pick(digits, 4)}-${pick(letters, 4)}`;
 }
 
 function assertPasswordPolicy(password: string): void {
