@@ -204,12 +204,38 @@ export class AuthService {
     const membership = await this.db.one<MembershipRow>(
       `select m.tenant_id, m.role, t.type as tenant_type, coalesce(t.display_name, t.legal_name) as tenant_name, t.legal_name
          from memberships m join tenants t on t.id = m.tenant_id
-        where m.user_id = $1 and m.status = 'ACTIVE'
+        where m.user_id = $1 and m.status = 'ACTIVE' and t.status = 'ACTIVE'
         order by case t.type when 'PERSONAL' then 1 when 'BUSINESS' then 2 when 'ACCOUNTING_FIRM' then 3 else 4 end
         limit 1`,
       [user.id],
     );
-    if (!membership) throw AppError.forbidden('NO_TENANT', 'This account is not linked to any organisation');
+    if (!membership) {
+      // Distinguish "belongs to a suspended organisation" from "belongs to nothing",
+      // so the person is told to ring the administrator instead of guessing.
+      const blocked = await this.db.one<{ status: string }>(
+        `select t.status from memberships m join tenants t on t.id = m.tenant_id
+          where m.user_id = $1 and m.status = 'ACTIVE' and t.status <> 'ACTIVE' limit 1`,
+        [user.id],
+      );
+      if (blocked) {
+        await this.audit.record({
+          actorId: user.id,
+          actorEmail: email,
+          action: 'auth.login.blocked',
+          outcome: 'DENIED',
+          ip: input.meta.ip,
+          requestId: input.meta.requestId,
+          after: { reason: `TENANT_${blocked.status}` },
+        });
+        throw AppError.forbidden(
+          'TENANT_SUSPENDED',
+          blocked.status === 'CLOSED'
+            ? 'This organisation is closed. Contact the platform administrator.'
+            : 'This organisation is suspended. Contact the platform administrator.',
+        );
+      }
+      throw AppError.forbidden('NO_TENANT', 'This account is not linked to any organisation');
+    }
 
     await this.db.query('update users set failed_login_count = 0, locked_until = null, last_login_at = now() where id = $1', [
       user.id,
@@ -428,14 +454,25 @@ export class AuthService {
       throw AppError.unauthorised('SESSION_EXPIRED', 'Your session has ended. Please sign in again.');
     }
 
-    const membership = await this.db.one<MembershipRow>(
-      `select m.id, m.tenant_id, m.role, m.status, t.type as tenant_type,
+    const membership = await this.db.one<MembershipRow & { tenant_status: string }>(
+      `select m.id, m.tenant_id, m.role, m.status, t.type as tenant_type, t.status as tenant_status,
               coalesce(t.display_name, t.legal_name) as tenant_name, t.legal_name
          from memberships m join tenants t on t.id = m.tenant_id
         where m.user_id = $1 and m.tenant_id = $2 and m.status = 'ACTIVE'`,
       [userId, requestedTenantId],
     );
     if (!membership) throw AppError.forbidden('TENANT_FORBIDDEN', 'You do not have access to this organisation');
+
+    // A suspended organisation keeps its data but cannot act: this is what makes
+    // the platform administrator's suspend switch mean something.
+    if (membership.tenant_status !== 'ACTIVE') {
+      throw AppError.forbidden(
+        'TENANT_SUSPENDED',
+        membership.tenant_status === 'CLOSED'
+          ? 'This organisation is closed. Contact the platform administrator.'
+          : 'This organisation is suspended. Contact the platform administrator.',
+      );
+    }
 
     const institution =
       membership.tenant_type === 'INSTITUTION'

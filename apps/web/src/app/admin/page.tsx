@@ -1,0 +1,548 @@
+'use client';
+
+import { useState } from 'react';
+import { useLocale } from '@/components/locale';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  ErrorNote,
+  Grid,
+  Modal,
+  Notice,
+  PageHeader,
+  Skeleton,
+  StatTile,
+  StatusBadge,
+  Table,
+} from '@/components/ui';
+import { api, useAsync } from '@/lib/client';
+import { formatDate, formatMoney, formatNumber } from '@/lib/format';
+
+interface Overview {
+  organisations: number;
+  activeOrganisations: number;
+  suspendedOrganisations: number;
+  newOrganisations: number;
+  users: number;
+  documents: number;
+  outstanding: number;
+  overdue: number;
+  byType: { type: string; count: number }[];
+}
+
+interface Organisation {
+  id: string;
+  type: string;
+  legal_name: string;
+  display_name: string | null;
+  nui: string | null;
+  vat_registered: boolean;
+  industry: string | null;
+  status: string;
+  created_at: string;
+  municipality_name: string | null;
+  members: number;
+  documents: number;
+  outstanding: number;
+  owner_email: string | null;
+  owner_name: string | null;
+}
+
+interface ActivityRow {
+  id: string;
+  action: string;
+  actor_email: string | null;
+  created_at: string;
+  tenant_name: string | null;
+  after: { legalName?: string; status?: string; ownerEmail?: string } | null;
+}
+
+interface Municipality {
+  id: string;
+  code: string;
+  name_sq: string;
+  name_en: string;
+}
+
+interface CreatedOrganisation {
+  tenant: { id: string; legal_name: string; type: string };
+  owner: {
+    email: string;
+    fullName: string;
+    role: string;
+    linkedExistingAccount: boolean;
+    temporaryPassword?: string;
+  };
+}
+
+const TYPES = [
+  { value: 'BUSINESS', sq: 'Biznes (SH.P.K.)', en: 'Business (LLC)' },
+  { value: 'ACCOUNTING_FIRM', sq: 'Firmë kontabiliteti', en: 'Accounting firm' },
+  { value: 'PERSONAL', sq: 'Person fizik', en: 'Individual' },
+] as const;
+
+const ACTIVITY_LABELS: Record<string, { sq: string; en: string }> = {
+  'organisation.created': { sq: 'Korporatë e re', en: 'Corporate created' },
+  'organisation.status_changed': { sq: 'Statusi u ndryshua', en: 'Status changed' },
+  'organisation.updated': { sq: 'Të dhënat u përditësuan', en: 'Details updated' },
+};
+
+const emptyForm = {
+  type: 'BUSINESS',
+  legalName: '',
+  displayName: '',
+  nui: '',
+  vatRegistered: false,
+  vatNumber: '',
+  industry: '',
+  municipalityId: '',
+  ownerFullName: '',
+  ownerEmail: '',
+  ownerPassword: '',
+};
+
+/**
+ * Platform administration. This screen manages *organisations* — who is on the
+ * platform, who owns the account and whether it is active. It deliberately does
+ * not open another tenant's invoices or tax figures: that would need support
+ * access with its own grant and audit trail.
+ */
+export default function PlatformPage() {
+  const { locale } = useLocale();
+  const sq = locale === 'sq';
+
+  const overview = useAsync(() => api<Overview>('/v1/platform/overview'), []);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const organisations = useAsync(
+    () =>
+      api<{ items: Organisation[]; total: number }>(
+        `/v1/platform/tenants?query=${encodeURIComponent(search)}&status=${statusFilter}`,
+      ),
+    [search, statusFilter],
+  );
+  const municipalities = useAsync(() => api<{ items: Municipality[] }>('/v1/municipalities'), []);
+  const activity = useAsync(() => api<{ items: ActivityRow[] }>('/v1/platform/activity?limit=8'), []);
+
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ ...emptyForm });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<CreatedOrganisation | null>(null);
+
+  const set = (field: keyof typeof emptyForm) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setForm((current) => ({
+      ...current,
+      [field]: event.target instanceof HTMLInputElement && event.target.type === 'checkbox'
+        ? event.target.checked
+        : event.target.value,
+    }));
+
+  const submit = async () => {
+    setBusy('create');
+    setError(null);
+    try {
+      const result = await api<CreatedOrganisation>('/v1/platform/tenants', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: form.type,
+          legalName: form.legalName,
+          displayName: form.displayName || undefined,
+          nui: form.nui || undefined,
+          vatRegistered: form.vatRegistered,
+          vatNumber: form.vatRegistered ? form.vatNumber || undefined : undefined,
+          industry: form.industry || undefined,
+          municipalityId: form.municipalityId || undefined,
+          owner: {
+            fullName: form.ownerFullName,
+            email: form.ownerEmail,
+            password: form.ownerPassword || undefined,
+            locale,
+          },
+        }),
+      });
+      setCreated(result);
+      setForm({ ...emptyForm });
+      setOpen(false);
+      organisations.reload();
+      overview.reload();
+      activity.reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Create failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const setStatus = async (organisation: Organisation, status: 'ACTIVE' | 'SUSPENDED') => {
+    setBusy(organisation.id);
+    setError(null);
+    try {
+      await api(`/v1/platform/tenants/${organisation.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      organisations.reload();
+      overview.reload();
+      activity.reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Update failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const data = overview.data;
+  const items = organisations.data?.items ?? [];
+
+  return (
+    <>
+      <PageHeader
+        title={sq ? 'Administrimi i platformës' : 'Platform administration'}
+        subtitle={
+          sq
+            ? 'Regjistro korporata të reja, cakto pronarin dhe kontrollo statusin. Vetëm administratorët e platformës e shohin këtë faqe.'
+            : 'Register new corporates, assign the owner and control the status. Only platform administrators see this page.'
+        }
+        action={
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => { organisations.reload(); overview.reload(); activity.reload(); }}>
+              {sq ? 'Rifresko' : 'Refresh'}
+            </Button>
+            <Button onClick={() => { setCreated(null); setError(null); setOpen(true); }}>
+              {sq ? '+ Korporatë e re' : '+ New corporate'}
+            </Button>
+          </div>
+        }
+      />
+
+      {error ? <ErrorNote message={error} /> : null}
+
+      {created ? (
+        <div className="mb-4">
+          <Notice tone="info">
+            <p className="font-semibold">
+              {created.tenant.legal_name} — {sq ? 'u krijua me sukses' : 'created successfully'}
+            </p>
+            <p className="mt-1 text-xs">
+              {created.owner.linkedExistingAccount
+                ? sq
+                  ? `${created.owner.fullName} kishte llogari; u lidh me korporatën e re. Fjalëkalimi i vjetër vlen ende.`
+                  : `${created.owner.fullName} already had an account and is now linked to the new corporate. The existing password still applies.`
+                : sq
+                  ? `Pronari: ${created.owner.email}. Jepini kredencialet personit përkatës, pastaj fshijini këtu.`
+                  : `Owner: ${created.owner.email}. Hand these credentials over, then dismiss this panel.`}
+            </p>
+            {created.owner.temporaryPassword ? (
+              <p className="mt-2 flex flex-wrap items-center gap-2 font-mono text-xs">
+                <span className="rounded bg-white px-2 py-1">{created.owner.email}</span>
+                <span className="rounded bg-white px-2 py-1">{created.owner.temporaryPassword}</span>
+                <button
+                  className="btn-secondary text-2xs"
+                  onClick={() => navigator.clipboard?.writeText(`TAXFLOW AI\n${created.owner.email}\n${created.owner.temporaryPassword}`)}
+                >
+                  {sq ? 'Kopjo' : 'Copy'}
+                </button>
+                <span className="text-muted">{sq ? 'shfaqet vetëm një herë' : 'shown once'}</span>
+              </p>
+            ) : null}
+            <button className="mt-2 text-2xs underline" onClick={() => setCreated(null)}>
+              {sq ? 'Mbyll' : 'Dismiss'}
+            </button>
+          </Notice>
+        </div>
+      ) : null}
+
+      {data ? (
+        <Grid cols={4}>
+          <StatTile label={sq ? 'Korporatat' : 'Corporates'} value={formatNumber(data.organisations)} hint={`${data.activeOrganisations} ${sq ? 'aktive' : 'active'} · ${data.suspendedOrganisations} ${sq ? 'pezulluar' : 'suspended'}`} />
+          <StatTile label={sq ? 'Të reja (30 ditë)' : 'New (30 days)'} value={formatNumber(data.newOrganisations)} hint={`${data.users} ${sq ? 'përdorues' : 'users'}`} />
+          <StatTile label={sq ? 'Dokumente' : 'Documents'} value={formatNumber(data.documents)} hint={sq ? 'të gjitha korporatat' : 'across all corporates'} />
+          <StatTile label={sq ? 'Detyrime të hapura' : 'Outstanding'} value={formatMoney(data.outstanding)} hint={`${formatMoney(data.overdue)} ${sq ? 'të vonuara' : 'overdue'}`} />
+        </Grid>
+      ) : (
+        <Skeleton rows={2} />
+      )}
+
+      <div className="mt-4 grid gap-4">
+        <Card>
+          <CardHeader
+            title={sq ? 'Korporatat' : 'Corporates'}
+            subtitle={sq ? 'Bizneset, firmat e kontabilitetit dhe personat fizikë në platformë.' : 'Businesses, accounting firms and individuals on the platform.'}
+            action={
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  className="input w-48"
+                  placeholder={sq ? 'Kërko emër, NUI ose email' : 'Search name, NUI or email'}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  aria-label={sq ? 'Kërko' : 'Search'}
+                />
+                <select
+                  className="input w-36"
+                  value={statusFilter}
+                  onChange={(event) => setStatusFilter(event.target.value)}
+                  aria-label={sq ? 'Statusi' : 'Status'}
+                >
+                  <option value="">{sq ? 'Të gjitha' : 'All'}</option>
+                  <option value="ACTIVE">{sq ? 'Aktive' : 'Active'}</option>
+                  <option value="SUSPENDED">{sq ? 'Pezulluar' : 'Suspended'}</option>
+                  <option value="CLOSED">{sq ? 'Mbyllur' : 'Closed'}</option>
+                </select>
+              </div>
+            }
+          />
+          <div className="px-4 pb-4">
+            {organisations.loading ? (
+              <Skeleton rows={5} />
+            ) : items.length === 0 ? (
+              <EmptyState
+                title={sq ? 'Asnjë korporatë nuk përputhet' : 'No corporate matches'}
+                hint={sq ? 'Pastro filtrat ose regjistro një korporatë të re.' : 'Clear the filters or register a new corporate.'}
+              />
+            ) : (
+              <Table
+                head={[
+                  sq ? 'Korporata' : 'Corporate',
+                  sq ? 'Pronari' : 'Owner',
+                  sq ? 'Anëtarë' : 'Members',
+                  sq ? 'Detyrime' : 'Outstanding',
+                  sq ? 'Krijuar' : 'Created',
+                  sq ? 'Statusi' : 'Status',
+                  '',
+                ]}
+              >
+                {items.map((organisation) => (
+                  <tr key={organisation.id}>
+                    <td>
+                      <p className="font-medium text-ink">{organisation.display_name ?? organisation.legal_name}</p>
+                      <p className="text-2xs text-muted">
+                        {organisation.legal_name}
+                        {organisation.nui ? ` · NUI ${organisation.nui}` : ''}
+                        {organisation.vat_registered ? ' · TVSH' : ''}
+                        {organisation.municipality_name ? ` · ${organisation.municipality_name}` : ''}
+                      </p>
+                    </td>
+                    <td>
+                      <p className="text-xs text-ink">{organisation.owner_name ?? '—'}</p>
+                      <p className="text-2xs text-muted">{organisation.owner_email ?? '—'}</p>
+                    </td>
+                    <td className="text-xs">{formatNumber(organisation.members)}</td>
+                    <td className="text-xs">
+                      {formatMoney(organisation.outstanding)}
+                      <span className="ml-1 text-2xs text-muted">{`· ${formatNumber(organisation.documents)} ${sq ? 'dok.' : 'docs'}`}</span>
+                    </td>
+                    <td className="text-xs text-muted">{formatDate(organisation.created_at)}</td>
+                    <td>
+                      <StatusBadge status={organisation.status} />
+                    </td>
+                    <td className="text-right">
+                      {organisation.status === 'SUSPENDED' ? (
+                        <Button
+                          variant="secondary"
+                          className="text-2xs"
+                          disabled={busy !== null}
+                          onClick={() => setStatus(organisation, 'ACTIVE')}
+                        >
+                          {sq ? 'Riaktivizo' : 'Reactivate'}
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          className="text-2xs"
+                          disabled={busy !== null}
+                          onClick={() => setStatus(organisation, 'SUSPENDED')}
+                        >
+                          {sq ? 'Pezullo' : 'Suspend'}
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title={sq ? 'Aktiviteti i fundit i platformës' : 'Recent platform activity'}
+            subtitle={sq ? 'Veprimet e administratorëve në zinxhirin e auditimit.' : 'Administrator actions, straight from the audit chain.'}
+          />
+          <div className="px-4 pb-4">
+            {activity.loading ? (
+              <Skeleton rows={3} />
+            ) : (activity.data?.items ?? []).length === 0 ? (
+              <p className="text-xs text-muted">{sq ? 'Asnjë veprim ende.' : 'No action yet.'}</p>
+            ) : (
+              <ul className="space-y-1 text-xs">
+                {(activity.data?.items ?? []).map((row) => (
+                  <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line/60 py-1">
+                    <span className="text-ink">
+                      <span className="font-medium">{ACTIVITY_LABELS[row.action]?.[sq ? 'sq' : 'en'] ?? row.action}</span>
+                      {' · '}
+                      {row.tenant_name ?? row.after?.legalName ?? '—'}
+                    </span>
+                    <span className="text-2xs text-muted">
+                      {row.actor_email ?? '—'} · {formatDate(row.created_at)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title={sq ? 'Si funksionon' : 'How this works'}
+            subtitle={sq ? 'Çfarë bën dhe çfarë nuk bën administratori i platformës.' : 'What a platform administrator can and cannot do.'}
+          />
+          <ul className="space-y-1 px-4 pb-4 text-xs text-muted">
+            <li>
+              {sq
+                ? 'Regjistrimi krijon korporatën, pronarin, anëtarësimin dhe cilësimet e paracaktuara në një transaksion të vetëm.'
+                : 'Registering creates the corporate, its owner, the membership and the default settings in one transaction.'}
+            </li>
+            <li>
+              {sq
+                ? 'Nëse email-i i pronarit ekziston, llogaria ekzistuese lidhet me korporatën e re — një person mund të zotërojë disa biznese.'
+                : 'If the owner email already exists, that account is linked to the new corporate — one person can own several businesses.'}
+            </li>
+            <li>
+              {sq
+                ? 'Pezullimi bllokon çdo veprim të mëtejshëm në atë korporatë; të dhënat mbeten të paprekura.'
+                : 'Suspending blocks further activity in that corporate; the data stays untouched.'}
+            </li>
+            <li>
+              {sq
+                ? 'Administratori nuk hap faturat, dokumentet apo llogaritjet e një klienti. Për atë nevojitet një grant mbështetjeje me afat.'
+                : 'The administrator does not open a client’s invoices, documents or tax computations. That needs a time-boxed support grant.'}
+            </li>
+            <li>
+              {sq
+                ? 'Çdo veprim shkruhet në zinxhirin e auditimit me emrin e administratorit që e kreu.'
+                : 'Every action is written to the audit chain together with the administrator who performed it.'}
+            </li>
+          </ul>
+        </Card>
+      </div>
+
+      <Modal
+        open={open}
+        title={sq ? 'Regjistro korporatë të re' : 'Register a new corporate'}
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy !== null}>
+              {sq ? 'Anulo' : 'Cancel'}
+            </Button>
+            <Button onClick={submit} disabled={busy !== null || form.legalName.trim().length < 2 || !form.ownerEmail.includes('@')}>
+              {busy === 'create' ? (sq ? 'Duke krijuar…' : 'Creating…') : sq ? 'Krijo korporatën' : 'Create corporate'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <div className="grid gap-1">
+            <label className="label" htmlFor="org-type">{sq ? 'Lloji' : 'Type'}</label>
+            <select id="org-type" className="input" value={form.type} onChange={set('type')}>
+              {TYPES.map((type) => (
+                <option key={type.value} value={type.value}>
+                  {sq ? type.sq : type.en}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-1">
+            <label className="label" htmlFor="org-name">{sq ? 'Emri i regjistruar' : 'Registered name'}</label>
+            <input id="org-name" className="input" value={form.legalName} onChange={set('legalName')} placeholder="Arta Retail SH.P.K." />
+          </div>
+
+          <div className="grid gap-1">
+            <label className="label" htmlFor="org-display">{sq ? 'Emri i shfaqur (opsional)' : 'Display name (optional)'}</label>
+            <input id="org-display" className="input" value={form.displayName} onChange={set('displayName')} placeholder="Arta Retail" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1">
+              <label className="label" htmlFor="org-nui">{sq ? 'Numri i biznesit (NUI)' : 'Business number (NUI)'}</label>
+              <input id="org-nui" className="input" inputMode="numeric" value={form.nui} onChange={set('nui')} placeholder="811234567" />
+            </div>
+            <div className="grid gap-1">
+              <label className="label" htmlFor="org-industry">{sq ? 'Sektori' : 'Industry'}</label>
+              <input id="org-industry" className="input" value={form.industry} onChange={set('industry')} placeholder={sq ? 'Tregti me pakicë' : 'Retail'} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1">
+              <label className="label" htmlFor="org-municipality">{sq ? 'Komuna' : 'Municipality'}</label>
+              <select id="org-municipality" className="input" value={form.municipalityId} onChange={set('municipalityId')}>
+                <option value="">{sq ? '— zgjidh —' : '— select —'}</option>
+                {(municipalities.data?.items ?? []).map((municipality) => (
+                  <option key={municipality.id} value={municipality.id}>
+                    {sq ? municipality.name_sq : municipality.name_en}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <label className="label" htmlFor="org-vat">
+                <span className="flex items-center gap-2">
+                  <input id="org-vat" type="checkbox" checked={form.vatRegistered} onChange={set('vatRegistered')} />
+                  {sq ? 'I regjistruar për TVSH' : 'VAT registered'}
+                </span>
+              </label>
+              <input
+                className="input"
+                disabled={!form.vatRegistered}
+                value={form.vatNumber}
+                onChange={set('vatNumber')}
+                placeholder="K811234567"
+                aria-label={sq ? 'Numri i TVSH-së' : 'VAT number'}
+              />
+            </div>
+          </div>
+
+          <hr className="border-line" />
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1">
+              <label className="label" htmlFor="owner-name">{sq ? 'Pronari — emri' : 'Owner — full name'}</label>
+              <input id="owner-name" className="input" value={form.ownerFullName} onChange={set('ownerFullName')} />
+            </div>
+            <div className="grid gap-1">
+              <label className="label" htmlFor="owner-email">{sq ? 'Pronari — email' : 'Owner — email'}</label>
+              <input id="owner-email" type="email" className="input" value={form.ownerEmail} onChange={set('ownerEmail')} />
+            </div>
+          </div>
+
+          <div className="grid gap-1">
+            <label className="label" htmlFor="owner-password">
+              {sq ? 'Fjalëkalimi fillestar (opsional)' : 'Initial password (optional)'}
+            </label>
+            <input id="owner-password" className="input" value={form.ownerPassword} onChange={set('ownerPassword')} autoComplete="new-password" />
+            <p className="text-2xs text-muted">
+              {sq
+                ? 'Lëre bosh dhe platforma gjeneron një fjalëkalim të fortë, të shfaqur vetëm një herë pas krijimit.'
+                : 'Leave empty and the platform generates a strong password, shown once after creation.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {(['BUSINESS', 'ACCOUNTING_FIRM', 'PERSONAL'] as const).map((type) => (
+              <Badge key={type} tone={type === form.type ? 'ok' : 'neutral'}>
+                {TYPES.find((entry) => entry.value === type)?.[sq ? 'sq' : 'en']}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      </Modal>
+    </>
+  );
+}

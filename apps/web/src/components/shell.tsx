@@ -26,6 +26,7 @@ const NAV: NavItem[] = [
   { href: '/app/risk', key: 'navRisk', permission: 'risk:read' },
   { href: '/app/assistant', key: 'navAssistant', permission: 'assistant:use' },
   { href: '/app/reports', key: 'navReports', permission: 'report:read' },
+  { href: '/admin', key: 'navPlatform', permission: 'platform:admin' },
 ];
 
 function LocaleSwitch() {

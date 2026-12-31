@@ -19,11 +19,22 @@ export async function POST(request: Request) {
   }).catch(() => null);
 
   if (!response || !response.ok) {
-    const detail = response ? await response.text() : '';
-    return NextResponse.json(
-      { error: 'SIGN_IN_FAILED', status: response?.status ?? 0, detail: detail.slice(0, 300) },
-      { status: response?.status === 401 ? 401 : 502 },
-    );
+    // Forward the API's own verdict instead of flattening everything to 502: a
+    // suspended organisation, a locked account or a pending MFA challenge each
+    // need their own sentence on the sign-in screen.
+    const raw = response ? await response.text() : '';
+    let code = 'SIGN_IN_FAILED';
+    let message = '';
+    try {
+      const problem = JSON.parse(raw) as { code?: string; detail?: string; title?: string };
+      code = problem.code ?? code;
+      message = problem.detail ?? problem.title ?? '';
+    } catch {
+      message = raw.slice(0, 300);
+    }
+    const apiStatus = response?.status ?? 0;
+    const status = apiStatus >= 400 && apiStatus < 500 ? apiStatus : 502;
+    return NextResponse.json({ error: code, message, status: apiStatus }, { status });
   }
 
   const tokens = (await response.json()) as {

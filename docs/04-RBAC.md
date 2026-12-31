@@ -28,6 +28,44 @@ Tenant types: `BUSINESS`, `PERSONAL`, `ACCOUNTING_FIRM`, `INSTITUTION`.
 
 Separation of duties is structural: the role that *prepares* a declaration cannot be the role that *approves* it, and neither can authorise a payment.
 
+## 2a. The platform administrator, in the app
+
+`PLATFORM_ADMIN` holds `platform:admin`, and every route in
+`apps/api/src/platform/*` is guarded by it (`@Require('platform:admin')`), so the
+permission is real on the server — the `/admin` page is only a screen in front of
+it. A request from any other role answers `403 FORBIDDEN`.
+
+| Method | Route | What it does |
+| --- | --- | --- |
+| `GET` | `/v1/platform/overview` | counts of organisations (total/active/suspended/new), users, documents, outstanding and overdue tax |
+| `GET` | `/v1/platform/tenants?query=&status=&type=` | organisation list with owner, members, documents and outstanding |
+| `GET` | `/v1/platform/tenants/:id` | one organisation and its members (role, status, last sign-in, MFA) |
+| `POST` | `/v1/platform/tenants` | create an organisation **and** its owner account |
+| `PATCH` | `/v1/platform/tenants/:id` | `status`, `display_name`, `industry`, `nui`, `vat_registered` |
+| `GET` | `/v1/platform/activity` | the `organisation.*` entries of the audit chain |
+
+**Creating a corporate.** `legalName` (2–160 chars), `type`
+(`BUSINESS` | `ACCOUNTING_FIRM` | `PERSONAL`), optional `nui` (`^\d{9}$`, unique
+across tenants → `NUI_TAKEN`), optional VAT number (`^K\d{9}$`, only when
+`vatRegistered`), optional `municipalityId` that must exist, plus
+`owner.email` and `owner.fullName`.
+
+The owner is the first membership and gets the top role for the tenant type:
+`BUSINESS` → `BUSINESS_OWNER`, `ACCOUNTING_FIRM` → `ACCOUNTANT_SENIOR`,
+`PERSONAL` → `CITIZEN`. If the email already belongs to an account, that account
+is linked instead of duplicated and the existing password keeps working. If no
+password is supplied the API generates one (`Tf-…`, 15 characters) and returns it
+**once**; only the bcrypt hash is stored.
+
+**Suspension is enforced, not decorative.** `permissionsAndTenant` and `login`
+both refuse a tenant whose `status` is not `ACTIVE`, so a suspended organisation
+cannot sign in or use an existing session (`403 TENANT_SUSPENDED`). Reactivating
+restores access without touching a single row of data.
+
+**Audit.** `organisation.created`, `organisation.status_changed` and
+`organisation.updated` are recorded in the affected tenant's hash chain with the
+administrator's `actor_email`, and surface in `GET /v1/platform/activity`.
+
 ## 3. Permission catalogue
 
 Permissions are `resource:action` strings, checked with `can(principal, permission, resource?)`.
