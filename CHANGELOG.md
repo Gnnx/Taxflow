@@ -10,6 +10,10 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-31
+
+_Fix the portable build on Windows (npm.cmd needs a shell)_
+
 ## [1.2.1] - 2026-12-31
 
 _Build and attach the portable Windows download on every release tag_
@@ -149,7 +153,8 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.2
 [1.2.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.1
 [1.2.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.0
 [1.1.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.2

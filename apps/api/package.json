@@ -1,6 +1,6 @@
 {
   "name": "@taxflow/api",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "TAXFLOW AI – core platform API (NestJS)",
   "scripts": {
