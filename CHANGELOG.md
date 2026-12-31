@@ -10,6 +10,41 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-31
+
+_Fix the portable build on Windows (npm.cmd needs a shell)_
+
+## [1.2.1] - 2026-12-31
+
+_Build and attach the portable Windows download on every release tag_
+
+## [1.2.0] - 2026-12-31
+
+_Portable Windows app: unzip and double-click, no Node or command prompt_
+
+### Added
+
+- **Portable Windows app.** `npm run portable` builds
+  `taxflow-ai-<version>-windows-x64.zip`, which is published on every GitHub release. It
+  carries its own Node runtime (`runtime\node.exe`, taken from the npm registry so no
+  nodejs.org access is needed), the compiled API and web app, and the production
+  dependencies installed for **win32** (`npm ci --omit=dev --os=win32 --cpu=x64`). Unzip,
+  double-click `TAXFLOW AI.cmd`, and the app starts and opens the browser — no Node, no
+  npm, no Python, no command prompt, no administrator rights.
+- `packaging/windows/launch.mjs` — the launcher those shortcuts run. It picks the next
+  free port, keeps the database, documents, log, `url.txt` and generated JWT secrets in
+  `data\` next to the app, starts `server.mjs` with the bundled runtime in production
+  mode, opens the browser once the web app answers, and stops the API when the window
+  closes. Standard library only, so the same file can be tested on Linux.
+- `packaging/windows/` also ships `ADD DESKTOP SHORTCUT.cmd` (Desktop + Start-menu icon),
+  a window-less `.vbs` start, `STOP TAXFLOW AI.cmd`, and an offline `README-FIRST.txt`.
+- `docs/WINDOWS.md` now leads with the download ("Option A") and keeps the from-source
+  route as "Option B".
+
+## [1.1.2] - 2026-12-31
+
+_Clarify git clone/git pull for Windows and that the ZIP is not a repository_
+
 ## [1.1.1] - 2026-12-31
 
 _Fix the storage test on Windows, which was failing the new Windows CI job_
@@ -118,7 +153,11 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.2
+[1.2.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.1
+[1.2.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.0
+[1.1.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.2
 [1.1.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.1
 [1.1.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.0.0

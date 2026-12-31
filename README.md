@@ -25,13 +25,22 @@ TAXFLOW AI is a multi-tenant SaaS platform that automates bookkeeping-adjacent t
 | `services/ai` | Python/FastAPI AI service (OCR, extraction, assistant, anomaly features) |
 | `infra/` | Docker Compose, Dockerfiles, Render blueprint, production hardening notes |
 | `scripts/` | `dev.mjs`, `ai.mjs`, `reset-demo.mjs`, `release.mjs`, `bundle.mjs` (+ thin `.sh` wrappers) |
+| `packaging/windows/` | Launchers shipped inside the portable Windows download |
 | `docs/WINDOWS.md` | Running it on Windows, and what every error message means |
 | `docs/DEPLOY.md` | Uploading it to a host, host requirements, cPanel/Passenger notes |
 | `CHANGELOG.md` | Every released version and what shipped in it |
 
 ## 2. Run it locally
 
-Needs **Node 20+**; Python 3.10+ only for the AI service. The same three commands work in
+**On Windows, the short path needs nothing installed:** download
+`taxflow-ai-<version>-windows-x64.zip` from
+[the latest release](https://github.com/Gnnx/Taxflow/releases/latest), extract it, and
+double-click **`TAXFLOW AI.cmd`**. Node, npm, the database and every dependency are inside
+that folder; the app starts and your browser opens on its own. `ADD DESKTOP SHORTCUT.cmd`
+puts an icon on the Desktop so later starts need no command prompt at all. Details:
+[`docs/WINDOWS.md`](docs/WINDOWS.md).
+
+From source — needs **Node 20+**; Python 3.10+ only for the AI service. The same three commands work in
 PowerShell, cmd.exe, macOS and Linux — there is no bash step anywhere.
 
 ```bash
@@ -57,7 +66,7 @@ then `npm install && npm run dev`.
 Other commands:
 
 ```bash
-npm test               # 65 API tests
+npm test               # 68 API tests
 npm run build          # production build of the API and the web app
 npm start              # serve the production build on one port (server.mjs)
 npm run bundle         # zip for uploading to a host -> artifacts/
