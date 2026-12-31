@@ -23,7 +23,9 @@ TAXFLOW AI is a multi-tenant SaaS platform that automates bookkeeping-adjacent t
 | `apps/web` | Next.js 15 application (UI + BFF) — Albanian/English |
 | `apps/api` | NestJS core platform API (domain, auth, tax engine, persistence) |
 | `services/ai` | Python/FastAPI AI service (OCR, extraction, assistant, anomaly features) |
-| `infra/` | Docker Compose, Dockerfiles, production hardening notes |
+| `infra/` | Docker Compose, Dockerfiles, Render blueprint, production hardening notes |
+| `scripts/` | `dev.sh`, `ai.sh`, `reset-demo.sh`, `release.sh` |
+| `CHANGELOG.md` | Every released version and what shipped in it |
 
 ## 2. Run it locally
 
@@ -57,7 +59,57 @@ Seeded demo accounts (password `Taxflow!2026`):
 
 No external API keys are required: the AI service ships with a deterministic local extractor and assistant so the platform is fully functional offline. Set `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` (and `AI_PROVIDER`) to route extraction and explanation through a hosted LLM.
 
-## 3. Design principles
+## 3. Put it on a URL
+
+Three routes to a running site, all using the same images:
+
+**Render blueprint** — `render.com → New → Blueprint`, point it at this repository. It
+reads `infra/render.yaml` and creates PostgreSQL, the API, the AI service and the web app,
+with generated JWT secrets and a private network between them. The web app is the only
+public entry point. Check the service URLs Render assigns and set `CORS_ORIGINS` on the
+API to the web URL once you know it.
+
+**Docker Compose, anywhere** —
+
+```bash
+cp infra/.env.example infra/.env      # set POSTGRES_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET
+docker compose -f infra/docker-compose.yml up --build
+```
+
+**Any container host** (Fly, Cloud Run, ECS) — build `infra/web.Dockerfile`,
+`infra/api.Dockerfile`, `infra/ai.Dockerfile` from the repository root. The web image
+honours an injected `PORT`; the API reads `PORT`, `DATABASE_URL`, `JWT_SECRET`,
+`JWT_REFRESH_SECRET`, `AI_SERVICE_URL` and `CORS_ORIGINS`. Turn `SEED_DEMO` off and use
+managed PostgreSQL for anything that is not a demo.
+
+`infra/README.md` lists the TLS, secrets, backup and scaling notes that matter before
+real users touch it.
+
+### Opening the app while it runs in a sandbox
+
+`npm run dev` binds all three services to `0.0.0.0`, so the web app on port 3000 is
+reachable from outside the machine — the sandbox preview pane shows it. Sign in with any
+demo account below; the password is pre-filled.
+
+## 4. Versions and releases
+
+Every change or fix ships as a number. `CHANGELOG.md` is the running record and each
+version has a GitHub release whose notes come from it.
+
+```bash
+npm run release -- patch "Fixed the duplicate invoice threshold"
+npm run release -- minor "Adds multi-period VAT declarations"
+npm run release -- 1.4.2 "Hotfix: receipt PDF page size"
+```
+
+The script runs the tests and the type check, bumps the manifests, the lockfile and the
+generated `APP_VERSION` constants, moves the pending changelog entry under a dated
+section, commits `chore(release): vX.Y.Z`, tags it, pushes, and publishes the release.
+`GET /health` reports the running version, and the web app shows it in the sidebar and on
+the login screen. CI runs on every push; the release workflow refuses a tag whose number
+disagrees with the code. Details: [`docs/RELEASING.md`](docs/RELEASING.md).
+
+## 5. Design principles
 
 1. **Deterministic core, probabilistic shell.** All tax amounts, rates, deadlines and penalties come from signed, versioned rule packs. LLMs may only *read* engine output and explain it.
 2. **Human-in-the-loop for anything consequential.** Extracted invoices, prepared declarations, and payment instructions require an explicit human approval recorded in the audit log.
@@ -65,7 +117,7 @@ No external API keys are required: the AI service ships with a deterministic loc
 4. **Explainability as a product feature.** Every number ships with the rule ID, legal reference, inputs and step-by-step derivation that produced it.
 5. **Complements the state.** Integrations exist only through official APIs and written agreements; the platform is a taxpayer-side and institution-side assistant, not a tax authority.
 
-## 4. Status
+## 6. Status
 
 This repository contains a working vertical slice of Phases 1–2 plus the institutional scaffolding of Phase 3: authentication, tenancy, invoice ingestion with AI extraction, deterministic VAT/CIT/PIT/payroll/property-tax calculation, declarations, payments and reconciliation, risk scoring, the AI assistant, reporting, institutional dashboard, and audit trails.
 
@@ -75,7 +127,7 @@ confidence on the sample set), the proposal waits for human review, approval pos
 to the ledger, and the computed VAT/PIT figures match the worked examples in
 `docs/06-TAX-ENGINE.md` exactly.
 
-## 5. Tests and verified numbers
+## 7. Tests and verified numbers
 
 ```bash
 npm test                     # vitest: tax kernel, payroll, property, dates, money, grounding
@@ -95,7 +147,7 @@ Every computation also keeps its own derivation: each step records the rule code
 the legal reference and the expression that produced the figure, which is what the
 UI shows when you open a computation.
 
-## 6. Screens
+## 8. Screens
 
 `/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/audit` hash-chained log · `/institution` aggregate institutional view.
 

@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import type { Dictionary, Locale } from '@/lib/dict';
+import { APP_VERSION } from '@/lib/version';
 
 const DEMO = [
   { email: 'besnik.gashi@example.com', role: 'Business owner (SH.P.K.)' },
@@ -123,6 +124,7 @@ export function LoginForm({ locale, dict, expired }: { locale: Locale; dict: Dic
                 </li>
               ))}
             </ul>
+            <p className="mt-3 border-t border-line pt-2 text-2xs text-muted">v{APP_VERSION}</p>
           </div>
         </div>
       </section>

@@ -1,0 +1,77 @@
+# Render blueprint — one command to put the stack on a public URL.
+#
+#   render.com → New → Blueprint → point it at this repository
+#
+# Four services: PostgreSQL, the API, the AI service and the web app. The web app
+# is the only service a visitor reaches; it proxies the API through its own route
+# handlers, so the browser never holds an access token and CORS stays irrelevant.
+services:
+  - type: pserv
+    name: taxflow-api
+    runtime: docker
+    plan: starter
+    dockerContext: .
+    dockerfilePath: infra/api.Dockerfile
+    healthCheckPath: /health
+    disk:
+      name: documents
+      mountPath: /app/apps/api/.data
+      sizeGB: 5
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 4000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: taxflow-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: AI_SERVICE_URL
+        value: http://taxflow-ai:8000
+      - key: AI_ENABLED
+        value: true
+      # Demo data is seeded on first boot only while this is true. Turn it off
+      # (and reset the disk) before real use.
+      - key: SEED_DEMO
+        value: true
+      - key: CORS_ORIGINS
+        value: https://taxflow-web.onrender.com
+
+  - type: pserv
+    name: taxflow-ai
+    runtime: docker
+    plan: starter
+    dockerContext: .
+    dockerfilePath: infra/ai.Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: AI_PROVIDER
+        value: local
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+  - type: web
+    name: taxflow-web
+    runtime: docker
+    plan: starter
+    dockerContext: .
+    dockerfilePath: infra/web.Dockerfile
+    healthCheckPath: /login
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Internal address of the API service on Render's private network.
+      - key: API_URL
+        value: http://taxflow-api:4000
+
+databases:
+  - name: taxflow-db
+    databaseName: taxflow
+    user: taxflow
+    plan: basic-256mb

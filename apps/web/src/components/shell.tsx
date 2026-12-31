@@ -7,6 +7,7 @@ import clsx from 'clsx';
 import { LocaleProvider, useLocale } from './locale';
 import { dictionaries, type Locale, type Dictionary } from '@/lib/dict';
 import type { Principal, Notification } from '@/lib/types';
+import { APP_VERSION } from '@/lib/version';
 
 interface NavItem {
   href: string;
@@ -176,6 +177,9 @@ export function AppShell({
             <Link href="/app/audit" className="block rounded px-2 py-1.5 text-xs text-muted hover:bg-canvas hover:text-ink">
               {dict.navAudit}
             </Link>
+            <p className="mt-2 px-2 text-2xs text-muted" aria-label="Version">
+              v{APP_VERSION} · {dict.productTagline}
+            </p>
           </div>
         </aside>
 

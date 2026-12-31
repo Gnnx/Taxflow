@@ -1,0 +1,79 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)publish, e.g. v1.0.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Verify the tag matches the code
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - id: version
+        name: Version consistency
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          MANIFEST="$(node -p "require('./package.json').version")"
+          API_CONST="$(node -p "require('node:fs').readFileSync('apps/api/src/version.ts','utf8').match(/APP_VERSION = '([^']+)'/)[1]")"
+          WEB_CONST="$(node -p "require('node:fs').readFileSync('apps/web/src/lib/version.ts','utf8').match(/APP_VERSION = '([^']+)'/)[1]")"
+          echo "tag=$VERSION manifest=$MANIFEST api=$API_CONST web=$WEB_CONST"
+          for value in "$MANIFEST" "$API_CONST" "$WEB_CONST"; do
+            if [ "$value" != "$VERSION" ]; then
+              echo "::error::version mismatch: tag $VERSION but a file says $value — run scripts/release.sh instead of tagging by hand"
+              exit 1
+            fi
+          done
+          if ! grep -q "^## \[$VERSION\]" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm test --workspace @taxflow/api
+      - run: npm run build --workspace @taxflow/api
+
+  publish:
+    name: Publish the GitHub release
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const text = fs.readFileSync('CHANGELOG.md', 'utf8');
+            const start = text.indexOf('## [' + process.env.VERSION + ']');
+            const rest = text.slice(start);
+            const next = rest.indexOf('\n## [', 1);
+            process.stdout.write((next === -1 ? rest : rest.slice(0, next)).trim() + '\n');
+          " > /tmp/notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file /tmp/notes.md
+            echo "updated $TAG"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file /tmp/notes.md
+            echo "published $TAG"
+          fi

@@ -14,7 +14,9 @@
     "dev:ai": "bash scripts/ai.sh",
     "build": "npm run build --workspace @taxflow/api && npm run build --workspace @taxflow/web",
     "test": "npm run test --workspace @taxflow/api",
-    "db:reset": "npm run db:reset --workspace @taxflow/api"
+    "db:reset": "npm run db:reset --workspace @taxflow/api",
+    "typecheck": "npx tsc --noEmit --project apps/web/tsconfig.json",
+    "release": "bash scripts/release.sh"
   },
   "engines": {
     "node": ">=20"

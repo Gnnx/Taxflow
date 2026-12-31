@@ -6,6 +6,7 @@ import { ConfigService } from './config/config.service';
 import { Inject } from '@nestjs/common';
 import { CONFIG } from './config/config.service';
 import { JobsService } from './jobs/jobs.service';
+import { APP_VERSION } from './version';
 
 @Controller()
 export class HealthController {
@@ -28,7 +29,7 @@ export class HealthController {
     return {
       status: database === 'ok' ? 'healthy' : 'degraded',
       service: 'taxflow-api',
-      version: '1.0.0',
+      version: APP_VERSION,
       environment: this.config.values.env,
       database: { status: database, driver: this.config.values.database.driver },
       ai: await this.ai.health(),
