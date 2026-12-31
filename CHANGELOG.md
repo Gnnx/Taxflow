@@ -10,6 +10,10 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
+_Windows launchers, single-port npm start, upload bundle, storage path fix_
+
 ### Added
 
 - **Windows support.** Every launcher is now a Node script — `scripts/dev.mjs`,
@@ -110,5 +114,6 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.1.0
 [1.0.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.0.0
