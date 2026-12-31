@@ -33,6 +33,10 @@ npm install
 npm run dev
 ```
 
+`git clone` takes the repository **URL** — that is the only `git` command with an address in
+it. `git pull` with nothing after it only means "download the newest commits for the folder I
+am standing in", so it needs to run inside the `Taxflow` folder that `git clone` created.
+
 Wait for this banner, then open <http://localhost:3000>:
 
 ```
@@ -60,7 +64,7 @@ npm run dev            # everything, with hot reload
 npm run dev:api        # only the API (compiles, then runs on :4000)
 npm run dev:web        # only the web app on :3000
 npm run dev:ai         # only the AI service on :8000
-npm test               # 65 API tests
+npm test               # 68 API tests
 npm run reset:demo     # wipe the demo database (stop the API first)
 npm run build          # production build of API + web
 npm start              # run the production build on one port (:3000)
@@ -78,7 +82,12 @@ $env:WEB_PORT=3001; $env:API_PORT=4001; npm run dev
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `'bash' is not recognized as an internal or external command` | an old checkout ran `bash scripts/dev.sh` | `git pull` — `npm run dev` is now pure Node |
+| `fatal: not a git repository (or any of the parent directories): .git` | `git pull` ran in a folder that is not a clone — the user folder, Downloads, or a folder you made from the ZIP | `cd` into the clone first: `cd $HOME\Taxflow`, or clone it: `git clone https://github.com/Gnnx/Taxflow.git` |
+| `git pull` prints `Already up to date.` | nothing to download — this is success, not an error | just run `npm install` and `npm run dev` |
+| `There is no tracking information for the current branch` | the clone is on a branch with no upstream | `git pull origin main` |
+| `git pull` prints `error: Your local changes ... would be overwritten` | files were edited in place | `git stash` then `git pull`, or delete the folder and clone again |
+| `'git' is not recognized as an internal or external command` | Git for Windows is not installed or not on PATH | install it from <https://git-scm.com/download/win>, then open a new terminal — or skip git entirely and use the ZIP |
+| `'bash' is not recognized as an internal or external command` | an old checkout ran `bash scripts/dev.sh` | `git pull origin main` — `npm run dev` is now pure Node |
 | `npm.ps1 cannot be loaded because running scripts is disabled on this system` | PowerShell execution policy | run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use `npm.cmd run dev` |
 | `'npm' is not recognized...` | Node not on PATH, or the terminal predates the install | reopen the terminal; reinstall Node with *Add to PATH* |
 | `'node' is not recognized...` | same as above | same |
@@ -89,6 +98,25 @@ $env:WEB_PORT=3001; $env:API_PORT=4001; npm run dev
 | `EPERM: operation not permitted, open ...\.data\pgdata` | the API is running in another window | Ctrl-C that window, or close it in Task Manager, then `npm run reset:demo` |
 | app loads but every page says *not authenticated* / the console shows `ECONNREFUSED 127.0.0.1:4000` | API not running or on another port | `npm run dev` starts it; check <http://localhost:4000/health> |
 | Windows Defender Firewall prompt | the dev server listens on `0.0.0.0` so a phone on your Wi-Fi can connect | allow it for *Private* networks; it is not needed for localhost use |
+
+## Do I even need git?
+
+No. If you only want to run the app, the ZIP from a release page is enough:
+
+1. Download `taxflow-ai-x.y.z.zip` from <https://github.com/Gnnx/Taxflow/releases/latest>.
+2. Extract it (right-click → *Extract All*). The extracted folder is **not** a git repository,
+   so `git pull` inside it always fails with `not a git repository` — use the ZIP only for
+   running, not for updating.
+3. `cd` into the extracted folder and run `npm install`, then `npm run dev`.
+
+To get newer versions you download a newer ZIP, or you switch to a clone:
+
+```powershell
+cd $HOME
+git clone https://github.com/Gnnx/Taxflow.git
+```
+
+Git, not the ZIP, is what makes `git pull` work later.
 
 ## Where your data lives
 
