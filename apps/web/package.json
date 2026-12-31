@@ -2,11 +2,11 @@
   "name": "@taxflow/web",
   "version": "1.0.0",
   "private": true,
-  "description": "TAXFLOW AI – web application (Next.js)",
+  "description": "TAXFLOW AI \u2013 web application (Next.js)",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",
-    "start": "next start -H 0.0.0.0 -p 3000",
+    "start": "next start -H 0.0.0.0",
     "lint": "next lint"
   },
   "dependencies": {

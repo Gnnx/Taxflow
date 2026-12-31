@@ -19,3 +19,6 @@ __pycache__/
 .ruff_cache/
 apps/api/.data/
 *.tsbuildinfo
+
+# release / upload bundles
+artifacts/

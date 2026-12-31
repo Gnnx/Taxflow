@@ -1,0 +1,105 @@
+# Running TAXFLOW AI on Windows
+
+Everything in this repository now runs from `npm` on Windows — no bash, no WSL, no
+Git Bash, no Docker required. If a terminal told you `'bash' is not recognized` or
+`npm.ps1 cannot be loaded`, that was the old launcher; it is gone.
+
+## One-time setup
+
+1. **Node 20 or newer** — install the LTS build from <https://nodejs.org>. During setup,
+   leave *"Add to PATH"* checked. Then open a **new** terminal (existing ones keep the old
+   PATH) and check:
+
+   ```powershell
+   node --version      # v20.x or v22.x
+   npm --version
+   ```
+
+2. **Git** (only needed to clone and to cut releases) — <https://git-scm.com/download/win>.
+
+3. **Python 3.10+** (only for the AI service) — <https://www.python.org/downloads/windows>.
+   Tick **"Add python.exe to PATH"** in the installer. Without Python the app still runs;
+   the assistant and extraction simply use the manual path (`AI_ENABLED=false`).
+
+## Start the app
+
+In PowerShell (no administrator rights needed — an admin shell is what usually blocks
+`npm.ps1`, see below):
+
+```powershell
+git clone https://github.com/Gnnx/Taxflow.git
+cd Taxflow
+npm install
+npm run dev
+```
+
+Wait for this banner, then open <http://localhost:3000>:
+
+```
+  TAXFLOW AI is running
+  ──────────────────────
+  Web        http://localhost:3000
+  Network    http://192.168.1.24:3000   (phone / other devices on the same Wi-Fi)
+  API        http://localhost:4000/health
+  AI service http://localhost:8000/healthz
+
+  Sign in with  besnik.gashi@example.com  /  Taxflow!2026
+  Press Ctrl-C in this window to stop.
+```
+
+`npm run dev` compiles the API, creates `services/ai/.venv` with the Windows layout
+(`.venv\Scripts\python.exe`), installs the Python dependencies once, then starts the API,
+the AI service and the Next.js dev server. Ctrl-C stops all three.
+
+First run takes 2–5 minutes (npm and pip downloads). Later starts take a few seconds.
+
+## Common commands
+
+```powershell
+npm run dev            # everything, with hot reload
+npm run dev:api        # only the API (compiles, then runs on :4000)
+npm run dev:web        # only the web app on :3000
+npm run dev:ai         # only the AI service on :8000
+npm test               # 65 API tests
+npm run reset:demo     # wipe the demo database (stop the API first)
+npm run build          # production build of API + web
+npm start              # run the production build on one port (:3000)
+npm run bundle         # zip for uploading to a web host  -> artifacts\
+npm run release -- patch "what changed"   # tag + push + GitHub release
+```
+
+Changing ports, if something already uses 3000/4000/8000:
+
+```powershell
+$env:WEB_PORT=3001; $env:API_PORT=4001; npm run dev
+```
+
+## Errors you are likely to hit, and the fix
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `'bash' is not recognized as an internal or external command` | an old checkout ran `bash scripts/dev.sh` | `git pull` — `npm run dev` is now pure Node |
+| `npm.ps1 cannot be loaded because running scripts is disabled on this system` | PowerShell execution policy | run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, or use `npm.cmd run dev` |
+| `'npm' is not recognized...` | Node not on PATH, or the terminal predates the install | reopen the terminal; reinstall Node with *Add to PATH* |
+| `'node' is not recognized...` | same as above | same |
+| `EACCES`/`EPERM` during `npm install` | the shell is **administrator** and npm's cache is in another profile | run in a normal terminal, not as admin |
+| `EADDRINUSE :::3000` (or 4000/8000) | another process holds the port | the launcher tells you which port; close that app or set `$env:WEB_PORT` |
+| `Python was not found` / `python is not recognized` | Python missing from PATH | install Python with *Add python.exe to PATH*, or `$env:AI_ENABLED="false"; npm run dev` |
+| `error: Microsoft Visual C++ 14.0 ... required` while installing Python packages | very old Python / missing build tools | install the latest Python 3.12 — the pinned requirements have wheels |
+| `EPERM: operation not permitted, open ...\.data\pgdata` | the API is running in another window | Ctrl-C that window, or close it in Task Manager, then `npm run reset:demo` |
+| app loads but every page says *not authenticated* / the console shows `ECONNREFUSED 127.0.0.1:4000` | API not running or on another port | `npm run dev` starts it; check <http://localhost:4000/health> |
+| Windows Defender Firewall prompt | the dev server listens on `0.0.0.0` so a phone on your Wi-Fi can connect | allow it for *Private* networks; it is not needed for localhost use |
+
+## Where your data lives
+
+- Database: `apps\api\.data\pgdata` (embedded PostgreSQL — no server to install)
+- Uploaded documents: `apps\api\.data\documents`
+- Nothing else is written outside the repository, and none of it is committed.
+
+To start over: stop the app, then `npm run reset:demo` and `npm run dev`.
+
+## Notes for production on Windows
+
+`npm run build` then `npm start` serves the whole platform on one port — the same thing a
+host runs (`server.mjs`). It is fine for a demo or an internal server; for a public site
+use a Linux host, see [`DEPLOY.md`](DEPLOY.md).

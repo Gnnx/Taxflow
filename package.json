@@ -2,21 +2,24 @@
   "name": "taxflow-ai",
   "version": "1.0.0",
   "private": true,
-  "description": "TAXFLOW AI – Intelligent Tax Automation",
+  "description": "TAXFLOW AI \u2013 Intelligent Tax Automation",
   "workspaces": [
     "apps/web",
     "apps/api"
   ],
   "scripts": {
-    "dev": "bash scripts/dev.sh",
+    "dev": "node scripts/dev.mjs",
     "dev:api": "npm run dev --workspace @taxflow/api",
     "dev:web": "npm run dev --workspace @taxflow/web",
-    "dev:ai": "bash scripts/ai.sh",
+    "dev:ai": "node scripts/ai.mjs",
     "build": "npm run build --workspace @taxflow/api && npm run build --workspace @taxflow/web",
     "test": "npm run test --workspace @taxflow/api",
     "db:reset": "npm run db:reset --workspace @taxflow/api",
     "typecheck": "npx tsc --noEmit --project apps/web/tsconfig.json",
-    "release": "bash scripts/release.sh"
+    "release": "node scripts/release.mjs",
+    "start": "node server.mjs",
+    "reset:demo": "node scripts/reset-demo.mjs",
+    "bundle": "node scripts/bundle.mjs"
   },
   "engines": {
     "node": ">=20"
