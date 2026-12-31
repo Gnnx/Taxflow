@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useLocale } from '@/components/locale';
 import { Badge, Bar, Card, CardHeader, EmptyState, ErrorNote, Grid, PageHeader, SeverityBadge, Skeleton, Sparkline, StatTile, StatusBadge, Table } from '@/components/ui';
+import { GettingStarted } from '@/components/getting-started';
 import { api, useAsync } from '@/lib/client';
 import { daysUntil, formatDate, formatMoney, taxLabel } from '@/lib/format';
 import type { Dashboard } from '@/lib/types';
@@ -56,6 +57,8 @@ export default function DashboardPage() {
           </Link>
         }
       />
+
+      <GettingStarted />
 
       <Grid>
         <StatTile

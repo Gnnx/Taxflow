@@ -16,6 +16,11 @@ export class TenantController {
     return this.tenant.profile(principal);
   }
 
+  @Get('onboarding')
+  async onboarding(@CurrentPrincipal() principal: Principal) {
+    return this.tenant.onboarding(principal);
+  }
+
   @Require('settings:manage')
   @Patch('tenant/settings/:key')
   async updateSetting(@CurrentPrincipal() principal: Principal, @Param('key') key: string, @Body() body: Record<string, unknown>) {

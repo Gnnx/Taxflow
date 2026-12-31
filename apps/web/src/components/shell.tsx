@@ -17,6 +17,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: '/app', key: 'navOverview' },
+  { href: '/app/getting-started', key: 'navGuide' },
   { href: '/app/invoices', key: 'navInvoices', permission: 'document:read' },
   { href: '/app/tax', key: 'navTax', permission: 'tax:compute' },
   { href: '/app/declarations', key: 'navDeclarations', permission: 'declaration:prepare' },

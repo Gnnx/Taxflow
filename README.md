@@ -180,10 +180,20 @@ UI shows when you open a computation.
 
 ## 8. Screens
 
-`/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/audit` hash-chained log · `/institution` aggregate institutional view · `/admin` platform console (see below).
+`/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/getting-started` first-run guide · `/app/audit` hash-chained log · `/institution` aggregate institutional view · `/admin` platform console (see below).
 
 Albanian is the default language with English as a peer; the switch in the header
 persists in a cookie and the assistant answers in the chosen language.
+
+### The first-run guide
+
+A corporate that has just been created has no invoices, no figures and no idea
+where to click. Every workspace therefore carries `/app/getting-started` — what
+the app does, the nine work areas, the first hour step by step, who may do what
+and the practical questions — and the dashboard shows a progress card driven by
+`GET /v1/onboarding`: upload → approve → compute → invite → declare, ticked off
+from real counts. The card can be dismissed (remembered in the tenant's
+`onboarding` setting), and the guide stays in the sidebar as **Guide**.
 
 ### The platform console (`/admin`)
 

@@ -30,7 +30,7 @@ export class TenantService {
   }
 
   async updateSettings(principal: Principal, key: string, value: unknown) {
-    const allowed = ['notifications', 'retention', 'ai', 'branding', 'invoice_defaults'];
+    const allowed = ['notifications', 'retention', 'ai', 'branding', 'invoice_defaults', 'onboarding'];
     if (!allowed.includes(key)) throw AppError.badRequest('SETTING_UNKNOWN', `Unknown setting ${key}`);
 
     await this.db.query(
@@ -50,6 +50,97 @@ export class TenantService {
       requestId: principal.requestId,
     });
     return { key, value };
+  }
+
+  /**
+   * First-run state for the workspace: what a brand-new organisation has done
+   * so far and what the next useful action is. The guide in the web app is built
+   * from this, so the checklist can never drift from the real data.
+   */
+  async onboarding(principal: Principal) {
+    const tenant = await this.db.one<{
+      id: string;
+      type: string;
+      name: string;
+      legal_name: string;
+      created_at: string;
+      vat_registered: boolean;
+    }>(
+      `select id, type, coalesce(display_name, legal_name) as name, legal_name, created_at, vat_registered
+         from tenants where id = $1`,
+      [principal.tenantId],
+    );
+
+    const counts = await this.db.one<{
+      documents: number;
+      approved: number;
+      needs_review: number;
+      members: number;
+      computations: number;
+      declarations: number;
+      properties: number;
+      employees: number;
+      risk_open: number;
+    }>(
+      `select
+         (select count(*) from documents where tenant_id = $1) as documents,
+         (select count(*) from documents where tenant_id = $1 and status = 'APPROVED') as approved,
+         (select count(*) from documents where tenant_id = $1 and status = 'NEEDS_REVIEW') as needs_review,
+         (select count(*) from memberships where tenant_id = $1 and status = 'ACTIVE') as members,
+         (select count(*) from tax_computations where tenant_id = $1) as computations,
+         (select count(*) from declarations where tenant_id = $1) as declarations,
+         (select count(*) from properties where tenant_id = $1) as properties,
+         (select count(*) from employees where tenant_id = $1) as employees,
+         (select count(*) from risk_signals where tenant_id = $1 and status = 'OPEN') as risk_open`,
+      [principal.tenantId],
+    );
+
+    const setting = await this.db.one<{ value: { dismissed?: boolean } }>(
+      `select value from settings where tenant_id = $1 and key = 'onboarding'`,
+      [principal.tenantId],
+    );
+
+    const n = (value: number | string | null | undefined) => Number(value ?? 0);
+    const done = {
+      organisation: true,
+      upload: n(counts?.documents) > 0,
+      approve: n(counts?.approved) > 0,
+      position: n(counts?.computations) > 0,
+      team: n(counts?.members) > 1,
+      declare: n(counts?.declarations) > 0,
+    };
+    const order: (keyof typeof done)[] = ['organisation', 'upload', 'approve', 'position', 'team', 'declare'];
+    const steps = order.filter((key) => key !== 'organisation');
+    const completed = steps.filter((key) => done[key]).length;
+
+    return {
+      tenant: {
+        id: tenant?.id ?? principal.tenantId,
+        name: tenant?.name ?? principal.tenantName,
+        type: tenant?.type ?? principal.tenantType,
+        legalName: tenant?.legal_name ?? principal.tenantName,
+        vatRegistered: Boolean(tenant?.vat_registered),
+        createdAt: tenant?.created_at ?? null,
+      },
+      isNew: n(counts?.documents) === 0,
+      dismissed: Boolean(setting?.value?.dismissed),
+      counts: {
+        documents: n(counts?.documents),
+        approved: n(counts?.approved),
+        needsReview: n(counts?.needs_review),
+        members: n(counts?.members),
+        computations: n(counts?.computations),
+        declarations: n(counts?.declarations),
+        properties: n(counts?.properties),
+        employees: n(counts?.employees),
+        openRiskSignals: n(counts?.risk_open),
+      },
+      done,
+      steps,
+      completed,
+      total: steps.length,
+      nextStep: steps.find((key) => !done[key]) ?? null,
+    };
   }
 
   async members(principal: Principal) {
