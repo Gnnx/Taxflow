@@ -1,0 +1,97 @@
+import { CanActivate, ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Reflector } from '@nestjs/core';
+import { CONFIG, ConfigService } from '../config/config.service';
+import { DatabaseService } from '../db/database.service';
+import { AppError } from '../common/errors';
+import { AuthService } from './auth.service';
+import {
+  AuthenticatedRequest,
+  IS_PUBLIC,
+  Principal,
+  REQUIRE_PERMISSION,
+} from '../rbac/request-context';
+import { Permission, permissionsForRole } from '../rbac/permissions';
+
+/**
+ * Single authorisation gate: authenticates the token, resolves the tenant
+ * (never trusting a client-supplied identity), loads the membership, and
+ * enforces the route's declared permission.
+ */
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly jwt: JwtService,
+    private readonly auth: AuthService,
+    private readonly db: DatabaseService,
+    @Inject(CONFIG) private readonly config: ConfigService,
+  ) {}
+
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [ctx.getHandler(), ctx.getClass()]);
+    const req = ctx.switchToHttp().getRequest<AuthenticatedRequest>();
+
+    if (isPublic) return true;
+
+    const header = req.headers['authorization'];
+    const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined;
+    if (!token) throw AppError.unauthorised('AUTH_REQUIRED', 'Sign in to continue');
+
+    let payload: { sub: string; tid: string; sid: string; role: string; typ: string };
+    try {
+      payload = await this.jwt.verifyAsync(token, { secret: this.config.values.jwt.accessSecret });
+    } catch {
+      throw AppError.unauthorised('AUTH_EXPIRED', 'Your session has expired');
+    }
+    if (payload.typ !== 'access') throw AppError.unauthorised('AUTH_INVALID', 'Invalid token type');
+
+    const requestedTenantHeader = req.headers['x-tenant-id'];
+    const requestedTenant = typeof requestedTenantHeader === 'string' ? requestedTenantHeader : payload.tid;
+
+    const user = await this.db.one<{ id: string; email: string; full_name: string; locale: 'sq' | 'en'; status: string }>(
+      'select id, email, full_name, locale, status from users where id = $1',
+      [payload.sub],
+    );
+    if (!user || user.status !== 'ACTIVE') throw AppError.forbidden('ACCOUNT_DISABLED', 'Account is not active');
+
+    // Switching tenant is allowed only through an active engagement (accountant
+    // model). Membership alone is not enough to act on another organisation.
+    if (requestedTenant !== payload.tid) {
+      await this.auth.assertEngagement(user.id, payload.tid, requestedTenant);
+    }
+
+    const resolved = await this.auth.permissionsAndTenant(user.id, requestedTenant, payload.sid);
+
+    const principal: Principal = {
+      userId: user.id,
+      email: user.email,
+      fullName: user.full_name,
+      sessionId: payload.sid,
+      tenantId: resolved.tenantId,
+      tenantType: resolved.tenantType,
+      tenantName: resolved.tenantName,
+      role: resolved.role,
+      permissions: permissionsForRole(resolved.role),
+      institutionId: resolved.institutionId,
+      locale: user.locale,
+      isImpersonation: false,
+      ip: req.ip ?? '',
+      userAgent: String(req.headers['user-agent'] ?? ''),
+      requestId: String(req.headers['x-request-id'] ?? ''),
+    };
+    req.principal = principal;
+
+    const required = this.reflector.getAllAndOverride<Permission[]>(REQUIRE_PERMISSION, [
+      ctx.getHandler(),
+      ctx.getClass(),
+    ]);
+    if (required?.length) {
+      const missing = required.filter((p) => !principal.permissions.includes(p));
+      if (missing.length) {
+        throw AppError.forbidden('PERMISSION_DENIED', `Your role does not allow this action (${missing.join(', ')})`);
+      }
+    }
+    return true;
+  }
+}
