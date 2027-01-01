@@ -61,11 +61,14 @@ jobs:
             echo "no website bundle was produced" >&2
             exit 1
           fi
-          listing=$(unzip -l "$zip")
+          # The listing goes to a file: `echo "$listing" | grep -q` under
+          # `set -o pipefail` fails whenever grep finds its line early and the
+          # writer takes SIGPIPE — with 20k entries that is most of the time.
+          unzip -l "$zip" > listing.txt || { echo "::error title=website bundle::unzip could not read $zip"; exit 1; }
           for expected in server.mjs START.sh .env.example node_modules/next/package.json apps/web/.next/BUILD_ID apps/api/dist/main.js; do
-            echo "$listing" | grep -q "$expected" || { echo "::error title=website bundle::the archive has no $expected"; exit 1; }
+            grep -q "$expected" listing.txt || { echo "::error title=website bundle::the archive has no $expected"; exit 1; }
           done
-          echo "bundle: $zip ($(du -h "$zip" | cut -f1))"
+          echo "bundle: $zip ($(du -h "$zip" | cut -f1), $(wc -l < listing.txt) listing lines)"
 
       - name: Attach the website bundle to the release
         if: inputs.tag != '' || github.ref_type == 'tag'
@@ -128,8 +131,9 @@ jobs:
             echo "no bundle was produced" >&2
             exit 1
           fi
-          unzip -l "$zip" | grep -q 'package.json' || { echo "the bundle has no package.json" >&2; exit 1; }
-          unzip -l "$zip" | grep -q 'scripts/website.mjs' || echo "note: this tag predates the website build"
+          unzip -l "$zip" > listing.txt || { echo "::error::unzip could not read $zip"; exit 1; }
+          grep -q 'package.json' listing.txt || { echo "::error::the bundle has no package.json"; exit 1; }
+          grep -q 'scripts/website.mjs' listing.txt || echo "note: this tag predates the website build"
           echo "bundle: $zip"
 
       - name: Attach the bundle to the release
