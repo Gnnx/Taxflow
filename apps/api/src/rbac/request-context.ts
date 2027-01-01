@@ -3,12 +3,19 @@ import { Permission, Role } from './permissions';
 
 export const IS_PUBLIC = 'taxflow:isPublic';
 export const REQUIRE_PERMISSION = 'taxflow:permission';
+export const ALLOW_PENDING_PASSWORD = 'taxflow:allowPendingPassword';
 
 /** Marks a route as reachable without an access token. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
 /** Declares the permission required to reach a route. */
 export const Require = (...permissions: Permission[]) => SetMetadata(REQUIRE_PERMISSION, permissions);
+
+/**
+ * Reachable while the account still has to replace the password it was given.
+ * Only the routes needed to change it (and to sign out) carry this.
+ */
+export const AllowPendingPassword = () => SetMetadata(ALLOW_PENDING_PASSWORD, true);
 
 export interface Principal {
   userId: string;
@@ -24,6 +31,8 @@ export interface Principal {
   /** Present for institutional principals. */
   institutionId?: string;
   locale: 'sq' | 'en';
+  /** The credential in use was set by someone else and has to be replaced. */
+  mustChangePassword: boolean;
   isImpersonation: boolean;
   ip: string;
   userAgent: string;

@@ -6,6 +6,7 @@ import { DatabaseService } from '../db/database.service';
 import { AppError } from '../common/errors';
 import { AuthService } from './auth.service';
 import {
+  ALLOW_PENDING_PASSWORD,
   AuthenticatedRequest,
   IS_PUBLIC,
   Principal,
@@ -49,8 +50,15 @@ export class AuthGuard implements CanActivate {
     const requestedTenantHeader = req.headers['x-tenant-id'];
     const requestedTenant = typeof requestedTenantHeader === 'string' ? requestedTenantHeader : payload.tid;
 
-    const user = await this.db.one<{ id: string; email: string; full_name: string; locale: 'sq' | 'en'; status: string }>(
-      'select id, email, full_name, locale, status from users where id = $1',
+    const user = await this.db.one<{
+      id: string;
+      email: string;
+      full_name: string;
+      locale: 'sq' | 'en';
+      status: string;
+      must_change_password: boolean;
+    }>(
+      'select id, email, full_name, locale, status, must_change_password from users where id = $1',
       [payload.sub],
     );
     if (!user || user.status !== 'ACTIVE') throw AppError.forbidden('ACCOUNT_DISABLED', 'Account is not active');
@@ -75,12 +83,26 @@ export class AuthGuard implements CanActivate {
       permissions: permissionsForRole(resolved.role),
       institutionId: resolved.institutionId,
       locale: user.locale,
+      mustChangePassword: Boolean(user.must_change_password),
       isImpersonation: false,
       ip: req.ip ?? '',
       userAgent: String(req.headers['user-agent'] ?? ''),
       requestId: String(req.headers['x-request-id'] ?? ''),
     };
     req.principal = principal;
+
+    // A password handed over by an administrator is a way in, not a credential to
+    // keep: until the owner replaces it, nothing else is served.
+    const allowPending = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD, [
+      ctx.getHandler(),
+      ctx.getClass(),
+    ]);
+    if (principal.mustChangePassword && !allowPending) {
+      throw AppError.forbidden(
+        'PASSWORD_CHANGE_REQUIRED',
+        'Set a new password before you continue — the one you signed in with was issued to you by someone else.',
+      );
+    }
 
     const required = this.reflector.getAllAndOverride<Permission[]>(REQUIRE_PERMISSION, [
       ctx.getHandler(),

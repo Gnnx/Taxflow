@@ -74,6 +74,8 @@ interface CreatedOrganisation {
     fullName: string;
     role: string;
     linkedExistingAccount: boolean;
+    revivedAccount?: boolean;
+    mustChangePassword?: boolean;
     temporaryPassword?: string;
   };
 }
@@ -315,8 +317,8 @@ export default function PlatformPage() {
                   ? `${created.owner.fullName} kishte llogari; u lidh me korporatën e re. Fjalëkalimi i vjetër vlen ende.`
                   : `${created.owner.fullName} already had an account and is now linked to the new corporate. The existing password still applies.`
                 : sq
-                  ? `Pronari: ${created.owner.email}. Jepini kredencialet personit përkatës, pastaj fshijini këtu.`
-                  : `Owner: ${created.owner.email}. Hand these credentials over, then dismiss this panel.`}
+                  ? `Pronari: ${created.owner.email}. Jepini kredencialet personit përkatës; në hyrjen e parë do t'i kërkohet menjëherë të vendosë fjalëkalimin e vet.`
+                  : `Owner: ${created.owner.email}. Hand these credentials over — on the first sign-in the owner is asked to set a password of their own.`}
             </p>
             {created.owner.temporaryPassword ? (
               <p className="mt-2 flex flex-wrap items-center gap-2 font-mono text-xs">
@@ -329,6 +331,11 @@ export default function PlatformPage() {
                   {sq ? 'Kopjo' : 'Copy'}
                 </button>
                 <span className="text-muted">{sq ? 'shfaqet vetëm një herë' : 'shown once'}</span>
+                {created.owner.mustChangePassword ? (
+                  <Badge tone="warn" title={sq ? 'Do të zëvendësohet në hyrjen e parë' : 'Replaced at first sign-in'}>
+                    {sq ? 'Fjalëkalim i përkohshëm' : 'Temporary password'}
+                  </Badge>
+                ) : null}
               </p>
             ) : null}
             <button className="mt-2 text-2xs underline" onClick={() => setCreated(null)}>

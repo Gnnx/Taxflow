@@ -6,6 +6,7 @@ import { DatabaseService } from '../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/errors';
 import { Principal } from '../rbac/request-context';
+import { assertPasswordPolicy } from '../common/password';
 import { StorageService } from '../storage/storage.service';
 
 /** Tenant types a platform administrator may create from the UI. */
@@ -298,13 +299,17 @@ export class PlatformService {
           ? (await this.db.one<{ id: string }>(
               `update users
                   set password_hash = $2, full_name = $3, locale = $4, status = 'ACTIVE',
-                      failed_login_count = 0, locked_until = null, updated_at = now()
+                      must_change_password = true, failed_login_count = 0, locked_until = null,
+                      updated_at = now()
                 where id = $1 returning id`,
               [revived.id, passwordHash, ownerName, input.owner.locale === 'en' ? 'en' : 'sq'],
             ))!
           : (await this.db.one<{ id: string }>(
-              `insert into users (email, password_hash, full_name, locale)
-               values ($1,$2,$3,$4) returning id`,
+              // The password is handed over by whoever registered the corporate,
+              // so it is a temporary credential: the owner has to replace it at
+              // the first sign-in before the API answers anything else.
+              `insert into users (email, password_hash, full_name, locale, must_change_password)
+               values ($1,$2,$3,$4,true) returning id`,
               [email, passwordHash, ownerName, input.owner.locale === 'en' ? 'en' : 'sq'],
             ))!);
 
@@ -359,6 +364,9 @@ export class PlatformService {
         role,
         linkedExistingAccount: Boolean(linked),
         revivedAccount: Boolean(revived),
+        // A linked account keeps its own password; a new (or revived) one gets a
+        // temporary credential the owner must replace at first sign-in.
+        mustChangePassword: !linked,
         // Only a password the platform generated is echoed back, exactly once,
         // so the administrator can hand it over. A password the administrator
         // typed stays secret, and either way only the hash is stored.
@@ -638,11 +646,3 @@ function temporaryPassword(): string {
   return `Tf-${pick(letters, 4)}-${pick(digits, 4)}-${pick(letters, 4)}`;
 }
 
-function assertPasswordPolicy(password: string): void {
-  if (password.length < 12) {
-    throw AppError.unprocessable('PASSWORD_WEAK', 'The initial password must be at least 12 characters');
-  }
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    throw AppError.unprocessable('PASSWORD_WEAK', 'The initial password must contain letters and numbers');
-  }
-}

@@ -41,6 +41,7 @@ describe('deleting a document', () => {
     role: 'BUSINESS_OWNER',
     permissions: ['document:read', 'document:upload', 'document:approve', 'document:delete'],
     locale: 'sq',
+    mustChangePassword: false,
     isImpersonation: false,
     ip: '127.0.0.1',
     userAgent: 'test',

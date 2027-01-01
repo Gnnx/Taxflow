@@ -3,6 +3,8 @@ export interface Principal {
   tenant: { id: string; type: string; name: string; role: string } | null;
   institutionId: string | null;
   permissions: string[];
+  /** The password in use was issued by someone else and must be replaced. */
+  mustChangePassword?: boolean;
 }
 
 export interface Position {

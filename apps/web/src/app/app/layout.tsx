@@ -28,6 +28,8 @@ export default async function AuthenticatedLayout({ children }: { children: Reac
     );
   }
 
+  if (me.data.mustChangePassword) redirect('/set-password');
+
   const principal = me.data;
   const notifications = await apiServer<{ items: Notification[] }>('/v1/notifications');
 

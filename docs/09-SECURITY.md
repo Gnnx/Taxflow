@@ -17,6 +17,12 @@
 ## 2. Authentication and authorisation
 
 * Password policy per `04-RBAC.md`; breach-list check; no security questions.
+* No credential somebody else chose stays usable. An account created by a platform
+  administrator — a corporate owner, or a revived account — carries
+  `users.must_change_password`, and the API refuses every route except
+  `/v1/auth/password` and `/v1/auth/logout` (`403 PASSWORD_CHANGE_REQUIRED`) until
+  the owner replaces it. The change revokes every other session of that account,
+  so a password that circulated between two people cannot be shared indefinitely.
 * MFA mandatory for institutional, senior accountant and platform admin roles.
 * Access tokens 15 minutes; refresh 30 days, rotated on every use, family revocation on reuse.
 * Session list and remote revocation in settings.

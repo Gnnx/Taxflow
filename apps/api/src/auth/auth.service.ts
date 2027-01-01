@@ -8,6 +8,7 @@ import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/errors';
 import { sha256, generateTotpSecret, totpUri, verifyTotp, randomToken } from '../common/crypto';
 import { MFA_REQUIRED_ROLES, permissionsForRole, Role } from '../rbac/permissions';
+import { assertPasswordPolicy } from '../common/password';
 
 export interface UserRow {
   id: string;
@@ -20,6 +21,8 @@ export interface UserRow {
   mfa_secret: string | null;
   failed_login_count: number;
   locked_until: string | null;
+  must_change_password: boolean;
+  password_changed_at: string | null;
 }
 
 export interface MembershipRow {
@@ -39,7 +42,15 @@ export interface TokenPair {
 }
 
 export interface AuthResult extends TokenPair {
-  user: { id: string; email: string; fullName: string; locale: string; mfaEnabled: boolean };
+  user: {
+    id: string;
+    email: string;
+    fullName: string;
+    locale: string;
+    mfaEnabled: boolean;
+    /** True when the credential in use was handed over by someone else. */
+    mustChangePassword: boolean;
+  };
   memberships: MembershipRow[];
   activeTenantId: string;
 }
@@ -75,12 +86,7 @@ export class AuthService {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       throw AppError.badRequest('EMAIL_INVALID', 'Enter a valid email address');
     }
-    if (input.password.length < 12) {
-      throw AppError.unprocessable('PASSWORD_WEAK', 'Password must be at least 12 characters');
-    }
-    if (!/[A-Za-z]/.test(input.password) || !/\d/.test(input.password)) {
-      throw AppError.unprocessable('PASSWORD_WEAK', 'Password must contain letters and numbers');
-    }
+    assertPasswordPolicy(input.password);
 
     const existing = await this.db.one<{ id: string }>('select id from users where lower(email) = $1', [email]);
     if (existing) throw AppError.conflict('EMAIL_TAKEN', 'An account with this email already exists');
@@ -309,6 +315,7 @@ export class AuthService {
         fullName: user.full_name,
         locale: user.locale,
         mfaEnabled: user.mfa_enabled,
+        mustChangePassword: Boolean(user.must_change_password),
       },
       memberships,
       activeTenantId: tenantId,
@@ -320,6 +327,77 @@ export class AuthService {
       { sub: input.userId, tid: input.tenantId, role: input.role, sid: input.sessionId, typ: 'access' },
       { secret: this.config.values.jwt.accessSecret, expiresIn: this.config.values.jwt.accessTtlSeconds },
     );
+  }
+
+  /**
+   * Set a new password for the signed-in account.
+   *
+   * This is what the first-sign-in gate calls: an account registered by a platform
+   * administrator holds a password somebody else chose, and it must not survive
+   * past the owner's first session. The same endpoint serves any later change, so
+   * there is one place where the policy is applied and one place where sessions
+   * are cleaned up.
+   */
+  async changePassword(
+    input: { userId: string; sessionId: string; currentPassword: string; newPassword: string },
+    meta: { ip?: string; userAgent?: string; requestId?: string } = {},
+  ): Promise<{ changed: true }> {
+    const user = await this.db.one<UserRow>('select * from users where id = $1', [input.userId]);
+    if (!user) throw AppError.notFound('USER_NOT_FOUND', 'Account not found');
+
+    if (!input.currentPassword) {
+      throw AppError.badRequest('PASSWORD_REQUIRED', 'Enter your current password');
+    }
+    const ok = await bcrypt.compare(input.currentPassword, user.password_hash);
+    if (!ok) {
+      await this.audit.record({
+        actorId: user.id,
+        actorEmail: user.email,
+        action: 'auth.password.change_failed',
+        outcome: 'FAILURE',
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+        after: { reason: 'BAD_PASSWORD' },
+      });
+      throw AppError.unauthorised('PASSWORD_INVALID', 'Your current password is not correct');
+    }
+
+    assertPasswordPolicy(input.newPassword);
+    if (input.newPassword === input.currentPassword) {
+      throw AppError.unprocessable('PASSWORD_UNCHANGED', 'Choose a password that differs from the current one');
+    }
+
+    const passwordHash = await bcrypt.hash(input.newPassword, this.hashRounds);
+
+    await this.db.tx(async () => {
+      await this.db.query(
+        `update users
+            set password_hash = $2, must_change_password = false, password_changed_at = now(),
+                failed_login_count = 0, locked_until = null, updated_at = now()
+          where id = $1`,
+        [user.id, passwordHash],
+      );
+      // Anyone else holding an old session loses it; the session doing the change
+      // stays, so the person is not thrown back to the login screen.
+      await this.db.query(
+        'update sessions set revoked_at = now() where user_id = $1 and id <> $2 and revoked_at is null',
+        [user.id, input.sessionId],
+      );
+      await this.audit.record({
+        actorId: user.id,
+        actorEmail: user.email,
+        action: 'auth.password.changed',
+        entityType: 'user',
+        entityId: user.id,
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+        after: { firstSignIn: Boolean(user.must_change_password), otherSessionsRevoked: true },
+      });
+    });
+
+    return { changed: true };
   }
 
   async membershipsFor(userId: string): Promise<MembershipRow[]> {

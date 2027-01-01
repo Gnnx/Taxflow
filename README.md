@@ -203,7 +203,9 @@ what it gets instead of a workspace. From there an administrator:
 * **registers a corporate** — type, registered name, NUI, VAT registration,
   municipality, industry, plus the owner's name, email and (optionally) a first
   password. The tenant, the owner account, the membership, the default settings
-  and a welcome notification are created in one transaction;
+  and a welcome notification are created in one transaction. The password handed
+  over is temporary: the owner is asked to set their own at the first sign-in and
+  the API serves nothing else until they do;
 * **sees every organisation** with its owner, member count, document count and
   outstanding tax, filtered by name, NUI, owner email or status;
 * **suspends or reactivates** an organisation — a suspended organisation keeps

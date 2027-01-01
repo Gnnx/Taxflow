@@ -115,6 +115,7 @@ export class SeedService implements OnModuleInit {
       email: input.email,
       fullName: input.fullName,
       sessionId: 'seed-session',
+      mustChangePassword: false,
       tenantId: input.tenantId,
       tenantType: input.tenantType,
       tenantName: input.tenantName,
