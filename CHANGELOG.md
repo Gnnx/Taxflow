@@ -14,6 +14,15 @@ GitHub release.
 
 _Password setup for a corporate created by the administrator: the first sign-in asks only for the new password_
 
+### Added
+
+- **`INSTALL.cmd` in the Windows download.** It installs TAXFLOW AI for the current
+  user — copies the app to `%LOCALAPPDATA%\Programs\TAXFLOW AI`, creates a Desktop and a
+  Start-menu shortcut and registers a normal *Apps & features* entry — with no
+  administrator rights. `UNINSTALL.cmd` reverses it and asks before deleting the data
+  folder. The portable route (`TAXFLOW AI.cmd` in the extracted folder) still works
+  unchanged, and the installer never overwrites an existing `data\`.
+
 ### Changed
 
 - **A corporate created by the platform administrator asks only for the new password
