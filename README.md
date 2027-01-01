@@ -66,7 +66,7 @@ then `npm install && npm run dev`.
 Other commands:
 
 ```bash
-npm test               # 68 API tests
+npm test               # 112 API tests
 npm run build          # production build of the API and the web app
 npm start              # serve the production build on one port (server.mjs)
 npm run bundle         # zip for uploading to a host -> artifacts/

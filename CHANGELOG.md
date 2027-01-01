@@ -10,6 +10,26 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.3.1] - 2027-01-01
+
+_Password setup for a corporate created by the administrator: the first sign-in asks only for the new password_
+
+### Changed
+
+- **A corporate created by the platform administrator asks only for the new password
+  at the first sign-in.** Signing in with the temporary password already proves the
+  owner had it, so the gate does not expect it a second time: a current-password value
+  that an older client still posts on that first change is ignored instead of blocking
+  the owner. Every later password change still has to prove the current credential.
+- The gate now explains a refused password in the reader's language (too weak, same as
+  the temporary one, session expired) instead of passing the API's English message
+  through, and offers **"Not you? Sign in with another account"** so somebody handed
+  the wrong credentials is not trapped on it.
+
+### Fixed
+
+- `README.md` and `docs/WINDOWS.md` claimed "68 API tests"; the suite has 112.
+
 ## [1.3.0] - 2026-12-31
 
 _Platform console: administrators create, list, suspend and audit corporates in the app_
@@ -157,7 +177,8 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.1
 [1.3.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.0
 [1.2.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.2
 [1.2.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.1
