@@ -84,6 +84,40 @@ A git-connected host can build the repository itself instead of taking this zip.
 Full instructions, including Docker and the multi-service PostgreSQL layout:
 https://github.com/Gnnx/Taxflow/blob/main/docs/DEPLOY.md
 
+Signing in does not work
+------------------------
+
+Open     <your site>/health     and read the JSON. It answers three questions
+in one screen:
+
+  * `api.status`      "healthy" means the API and database are up.
+  * `database.accounts`  the number of user accounts. If it is 0, the demo data
+                      never seeded: the data folder was not writable, or the
+                      host wipes it on every restart. Attach a persistent disk
+                      (or set DATABASE_URL) and restart; the seed fills an empty
+                      database automatically.
+  * `version`          what is actually deployed (currently 1.3.2).
+
+The password for every seeded account is  Taxflow!2026  — including
+admin@taxflow.example. If the login form says the combination was not accepted,
+the account exists with a different password (someone changed it, or the site
+ran an older build): reset the data folder to get the demo accounts back, or
+sign in as the administrator.
+
+If the form instead says the browser did not keep the session cookie, the site
+is being served over plain http://. Browsers throw away `Secure` cookies that
+arrive over http, so the session cannot survive the redirect. Two fixes, either
+works:
+
+  * serve the site over https:// (every host above does this by default — use
+    the https address it gives you, not http); or
+  * keep it on http:// and start with COOKIE_SECURE=false in .env, which marks
+    the cookies non-Secure. Only do this on a network you trust.
+
+The app decides this per request, from the `x-forwarded-proto` header your
+host's proxy sends. COOKIE_SECURE=true / false overrides it when a host hides
+that header.
+
 Security in one paragraph
 -------------------------
 

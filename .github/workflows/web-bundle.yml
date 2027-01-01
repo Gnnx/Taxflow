@@ -87,13 +87,20 @@ jobs:
           fi
           echo "attaching to release $TAG (id $id)"
           for file in artifacts/*-website.zip artifacts/*-website.zip.sha256; do
-            echo "uploading $(basename "$file")"
+            name=$(basename "$file")
+            # Re-running for the same version must replace the asset, not 422 on it.
+            old=$(gh api "repos/$repo/releases/$id/assets?per_page=100" --jq ".[] | select(.name == \"$name\") | .id" | head -n 1)
+            if [ -n "$old" ]; then
+              echo "replacing existing asset $name (id $old)"
+              gh api -X DELETE "repos/$repo/releases/assets/$old"
+            fi
+            echo "uploading $name"
             curl -sS --fail-with-body -X POST \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/octet-stream" \
               --data-binary @"$file" \
-              "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$(basename "$file")"
+              "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$name"
             echo
           done
 

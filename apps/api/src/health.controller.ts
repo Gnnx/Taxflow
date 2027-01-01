@@ -26,12 +26,21 @@ export class HealthController {
     } catch {
       database = 'error';
     }
+    let accounts: number | null = null;
+    if (database === 'ok') {
+      try {
+        const rows = await this.db.query<{ count: string | number }>('select count(*) as count from users');
+        accounts = Number(rows[0]?.count ?? 0);
+      } catch {
+        accounts = null;
+      }
+    }
     return {
       status: database === 'ok' ? 'healthy' : 'degraded',
       service: 'taxflow-api',
       version: APP_VERSION,
       environment: this.config.values.env,
-      database: { status: database, driver: this.config.values.database.driver },
+      database: { status: database, driver: this.config.values.database.driver, accounts },
       ai: await this.ai.health(),
       jobs: await this.jobs.stats(),
       time: new Date().toISOString(),

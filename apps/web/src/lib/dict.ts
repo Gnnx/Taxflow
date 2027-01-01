@@ -34,6 +34,7 @@ export interface Dictionary {
   signInAction: string;
   demoAccounts: string;
   signInError: string;
+  signInNoCookie: string;
   landingHeadline: string;
   landingLead: string;
 
@@ -199,6 +200,8 @@ export const en: Dictionary = {
   signInAction: 'Sign in',
   demoAccounts: 'Demo accounts — password Taxflow!2026',
   signInError: 'That email and password combination was not accepted.',
+  signInNoCookie:
+    'The password was accepted, but this browser did not keep the session cookie. The site must be opened over https:// on a public address (or, on a plain http:// host, set COOKIE_SECURE=false and restart).',
   landingHeadline: 'Tax handled end to end, with the working shown.',
   landingLead:
     'Upload invoices, let the platform read them, review what it proposes, and file with every figure traceable to a rule and a legal reference.',
@@ -355,6 +358,8 @@ export const sq: Dictionary = {
   signInAction: 'Hyr',
   demoAccounts: 'Llogari demo — fjalëkalimi Taxflow!2026',
   signInError: 'Ky kombinim email dhe fjalëkalim nuk u pranua.',
+  signInNoCookie:
+    'Fjalëkalimi u pranua, por shfletuesi nuk e mbajti cookie-n e sesionit. Faqja duhet hapur me https:// në një adresë publike (ose, në një host me http:// të thjeshtë, vëre COOKIE_SECURE=false dhe rindize serverin).',
   landingHeadline: 'Tatimet nga fillimi në fund, me punën të treguar.',
   landingLead:
     'Ngarko faturat, lëri platformës t’i lexojë, rishiko çka propozon dhe deklaro çdo shifër të lidhur me rregullin dhe referencën ligjore.',

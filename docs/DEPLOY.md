@@ -175,3 +175,18 @@ platform keeps working.
 | Data gone after a deploy | ephemeral filesystem — use PostgreSQL or a persistent disk |
 | 502 from the host's proxy | the app is not listening on `$PORT`; do not hard-code 3000 in the start command |
 | Assistant says it is unavailable | AI service not running; set `AI_ENABLED=false` to make that explicit, or start `npm run dev:ai` |
+
+## Sign-in problems on a self-hosted instance
+
+Session cookies (`tf_at`, `tf_rt`) are marked `Secure` only when the browser
+reached the site over HTTPS, which the app reads from the proxy's
+`x-forwarded-proto` header. Preview a deployment with `GET /health`: it returns
+the API status, the driver, and the number of accounts (`database.accounts`, 0
+means the demo seed never ran — usually a data folder that is not writable or
+not persistent).
+
+If your proxy does not forward `x-forwarded-proto`, set `COOKIE_SECURE`
+explicitly: `true` on an HTTPS site, `false` on a plain-HTTP one. A `Secure`
+cookie sent over `http://` is dropped by the browser, and the user is bounced
+straight back to `/login` with a successful password check.
+

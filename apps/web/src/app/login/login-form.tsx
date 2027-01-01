@@ -38,6 +38,16 @@ export function LoginForm({ locale, dict, expired }: { locale: Locale; dict: Dic
         setBusy(false);
         return;
       }
+      // A 200 only means the API accepted the password. Browsers drop `Secure`
+      // cookies that arrive over plain http (and proxies can strip Set-Cookie),
+      // which used to send the user straight back to this page with no
+      // explanation. Ask who we are: if that fails, say why instead of looping.
+      const probe = await fetch('/api/proxy/v1/auth/me', { cache: 'no-store' });
+      if (!probe.ok) {
+        setError(dict.signInNoCookie);
+        setBusy(false);
+        return;
+      }
       router.push('/app');
       router.refresh();
     } catch {

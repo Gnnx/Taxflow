@@ -59,11 +59,34 @@ export interface LoginTokens {
   expiresIn: number;
 }
 
-export function cookieOptions(maxAge: number) {
+/**
+ * Was this request served over HTTPS?
+ *
+ * The app itself always speaks plain HTTP: HTTPS is terminated by the host's
+ * proxy, which reports the original scheme in `x-forwarded-proto`. Falling back
+ * to NODE_ENV (as this did) marked the cookies `Secure` on every production
+ * boot, and a browser silently *drops* a Secure cookie that arrives over
+ * `http://` — so the sign-in answered 200 and the very next page was signed
+ * out again. `COOKIE_SECURE=true|false` overrides when a host hides the header.
+ */
+export function requestIsSecure(request: Request): boolean {
+  const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const explicit = (process.env.COOKIE_SECURE ?? '').trim().toLowerCase();
+  if (explicit === 'true') return true;
+  if (explicit === 'false') return false;
+  if (forwarded) return forwarded === 'https';
+  try {
+    return new URL(request.url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function cookieOptions(maxAge: number, secure: boolean) {
   return {
     httpOnly: true,
     sameSite: 'lax' as const,
-    secure: process.env.NODE_ENV === 'production',
+    secure,
     path: '/',
     maxAge,
   };
