@@ -34,8 +34,8 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?set JWT_REFRESH_SECRET in .env}
       AI_SERVICE_URL: http://ai:8000
       AI_ENABLED: ${AI_ENABLED:-true}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
-      SEED_DEMO: ${SEED_DEMO:-false}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
       - documents:/app/apps/api/.data
     networks: [internal]

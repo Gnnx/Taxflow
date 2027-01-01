@@ -16,7 +16,7 @@ cp infra/.env.example infra/.env     # set POSTGRES_PASSWORD, JWT_ACCESS_SECRET,
 docker compose -f infra/docker-compose.yml up --build
 ```
 
-Then open <http://localhost:3000>. Without `SEED_DEMO=true` the database starts
+Then open <http://localhost:3000>. Without `SEED_DEMO_DATA=true` the database starts
 empty and you create the first tenant through `/login` → register.
 
 ## Production notes

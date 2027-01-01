@@ -75,7 +75,7 @@ secrets generated for you and a private network between them.
 2. <https://dashboard.render.com> → **New** → **Blueprint** → pick the repo.
 3. Render reads `infra/render.yaml` and creates `taxflow-db`, `taxflow-api`,
    `taxflow-ai`, `taxflow-web`.
-4. When the web service has a URL, set `CORS_ORIGINS` on `taxflow-api` to that URL
+4. When the web service has a URL, set `WEB_ORIGIN` on `taxflow-api` to that URL
    (origin only, no trailing slash) and redeploy the API.
 
 The web app is the only public URL. It proxies `/v1/*` server-side, so the browser never
@@ -113,7 +113,7 @@ Environment variables worth setting (all optional — sane defaults everywhere):
 | `PORT` | `3000` | the port the host exposes |
 | `DATABASE_URL` | embedded PGlite in `apps/api/.data` | point at PostgreSQL for real use |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | generated per boot | **set these** or sessions die on restart |
-| `SEED_DEMO` | `true` for a fresh database | set `false` once you stop wanting demo data |
+| `SEED_DEMO_DATA` | `true` for a fresh database | set `false` once you stop wanting demo data |
 | `AI_ENABLED` | `true` | `false` runs without the Python service |
 | `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | unset | optional hosted models |
 | `STORAGE_DIR` | `apps/api/.data/documents` | where uploaded files go |
@@ -161,7 +161,7 @@ platform keeps working.
 
 - Sign in, open **Settings → Team**, and change the demo passwords — the seeded accounts
   (`besnik.gashi@example.com`, password `Taxflow!2026`) are public knowledge.
-- Set `SEED_DEMO=false` and reseed only when you want the demo dataset back.
+- Set `SEED_DEMO_DATA=false` and reseed only when you want the demo dataset back.
 - Turn on backups for the database and `STORAGE_DIR`; both hold the only copy of your data.
 - `GET /health` reports the running version, so you can confirm which release is live.
 
@@ -175,6 +175,26 @@ platform keeps working.
 | Data gone after a deploy | ephemeral filesystem — use PostgreSQL or a persistent disk |
 | 502 from the host's proxy | the app is not listening on `$PORT`; do not hard-code 3000 in the start command |
 | Assistant says it is unavailable | AI service not running; set `AI_ENABLED=false` to make that explicit, or start `npm run dev:ai` |
+
+## Which hosts can run this
+
+The application is a Node process that keeps a database open on disk — not a
+folder of static files. That rules some hosts out entirely and makes others a
+two-minute job:
+
+| Host | Works? | Notes |
+| --- | --- | --- |
+| Render, Railway, Fly.io, a VPS, Docker | yes | one service, start command `node server.mjs` |
+| Plesk / cPanel "Setup Node.js App" (Passenger) | usually | the API child on port 4100 must be allowed; some shared hosts block child processes |
+| **Netlify, Vercel, Cloudflare Pages, GitHub Pages, "upload the folder and publish"** | **no** | they serve files or short-lived functions: no long-lived process, no writable disk, no database. The Next.js runtime on Netlify hosts `apps/web` alone — the NestJS API and PGlite still need a server |
+| Netlify + API elsewhere | advanced | `apps/web` on Netlify (`@netlify/plugin-nextjs`) with `API_URL` pointing at the API's public https URL, `WEB_ORIGIN` set to the Netlify origin and `DATABASE_URL` set for the API |
+
+The shortest public deployment is the blueprint in `render.yaml` at the
+repository root: render.com → **New** → **Blueprint** → pick the repository →
+**Apply**. It builds (`npm ci && npm run build`), runs `node server.mjs`, and
+checks `/health`. On the free plan the filesystem is ephemeral, so a restart
+re-seeds the demo accounts; add a disk and `PGLITE_DATA_DIR=/data/pgdata` to
+keep data.
 
 ## Sign-in problems on a self-hosted instance
 

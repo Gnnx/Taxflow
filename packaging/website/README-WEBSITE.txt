@@ -80,6 +80,14 @@ Render, Railway, Fly.io, a VPS, Plesk/cPanel with "Setup Node.js App" — with
                     pointed at it
 
 A git-connected host can build the repository itself instead of taking this zip.
+Render does it from the blueprint in `render.yaml`: New -> Blueprint -> the
+repository -> Apply.
+
+This is a Node server, not a folder of static pages. Netlify, Vercel, Cloudflare
+Pages, GitHub Pages and "upload and publish" website builders cannot run it:
+they serve files or short-lived functions, with no long-lived process, no
+writable disk and no database. Uploading there gives you a broken site, not a
+hosted app.
 
 Full instructions, including Docker and the multi-service PostgreSQL layout:
 https://github.com/Gnnx/Taxflow/blob/main/docs/DEPLOY.md

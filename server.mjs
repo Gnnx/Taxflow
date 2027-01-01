@@ -10,8 +10,8 @@
  * The Python AI service is started too when it is available, and skipped
  * (AI_ENABLED=false) when it is not — the platform degrades to the manual path.
  *
- * Environment: PORT, HOST, AI_PORT, AI_ENABLED=false, DATABASE_URL,
- *              JWT_SECRET, JWT_REFRESH_SECRET, SEED_DEMO
+ * Environment: PORT, HOST, API_INTERNAL_PORT, AI_ENABLED=false, DATABASE_URL,
+ *              JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, SEED_DEMO_DATA
  */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
