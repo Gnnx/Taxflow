@@ -19,8 +19,25 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { IS_WINDOWS, ROOT, fail, log } from './lib/services.mjs';
+import { IS_WINDOWS, ROOT, fail as failAndExit, log } from './lib/services.mjs';
 import { listFiles, sha256, writeZip } from './lib/zip.mjs';
+
+/**
+ * CI runs this and nobody reads the log. GitHub turns an `::error::` line into an
+ * annotation on the job, which stays readable through the API — so every way this
+ * script can give up says *why* in a place a person can find.
+ */
+const annotate = (message) => {
+  const single = String(message ?? 'unknown error').replace(/\r?\n/g, ' ').slice(0, 900);
+  console.log(`::error title=website bundle::${single}`);
+};
+const fail = (message, hint) => {
+  annotate(hint ? `${message} — ${hint}` : message);
+  failAndExit(message, hint);
+};
+const notice = (message) => console.log(`::notice title=website bundle::${String(message).replace(/\r?\n/g, ' ')}`);
+process.on('uncaughtException', (error) => fail(error?.stack ?? error));
+process.on('unhandledRejection', (reason) => fail(reason?.stack ?? reason));
 
 const npm = IS_WINDOWS ? 'npm.cmd' : 'npm';
 const argv = process.argv.slice(2);
@@ -50,6 +67,8 @@ const run = (command, args, options = {}) => {
   if (result.error) fail(`could not run ${command}`, result.error.message);
   if (result.status !== 0) fail(`${command} ${args.join(' ')} failed`, `exit code ${result.status}`);
 };
+
+notice(`start: node ${process.version} in ${process.cwd()}, stage ${stage}`);
 
 // ------------------------------------------------------------------- 1. build
 const buildOutputs = [path.join(ROOT, 'apps', 'api', 'dist', 'main.js'), path.join(ROOT, 'apps', 'web', '.next')];
@@ -97,6 +116,8 @@ for (const dir of ['apps/api/dist', 'apps/web/.next']) {
   }
 }
 
+notice(`staged ${tracked.length} tracked files plus the build output`);
+
 // ------------------------------------------------------------ 3. dependencies
 // Installed for the platform that runs the build, which is the platform the
 // host runs: linux/x64 on every CI runner and every container host. A bundle
@@ -111,6 +132,8 @@ for (const dead of ['@next/swc-win32-x64-msvc', '@next/swc-linux-x64-gnu', '@nex
 }
 rmSync(path.join(stage, 'apps', 'api', '.data'), { recursive: true, force: true });
 rmSync(path.join(stage, 'services', 'ai', '.venv'), { recursive: true, force: true });
+
+notice('production dependencies installed');
 
 if (!existsSync(path.join(stage, 'node_modules', 'next'))) {
   fail('node_modules/next is missing after the install', 'the dependency install did not produce a runnable app');
