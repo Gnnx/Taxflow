@@ -6,6 +6,7 @@ import { PlatformService } from '../src/platform/platform.service';
 import { TenantService } from '../src/identity/tenant.service';
 import type { ConfigService } from '../src/config/config.service';
 import type { DatabaseService } from '../src/db/database.service';
+import type { StorageService } from '../src/storage/storage.service';
 import type { Principal } from '../src/rbac/request-context';
 
 /**
@@ -39,6 +40,16 @@ describe('platform administration', () => {
 
   const departments = { values: { security: { bcryptRounds: 4 } } } as unknown as ConfigService;
 
+  // Deleting an organisation also clears its stored files; the tests have no
+  // storage directory, so they record the call instead.
+  let storageCalls: string[] = [];
+  const storage = {
+    purgeTenant: async (tenantId: string) => {
+      storageCalls.push(tenantId);
+      return { removedFiles: 0, removedBytes: 0 };
+    },
+  } as unknown as StorageService;
+
   // A fresh embedded Postgres per test: audit_log is append-only by design, so
   // tests cannot clean up after themselves and must not share a database.
   beforeEach(async () => {
@@ -56,7 +67,8 @@ describe('platform administration', () => {
     };
     database = adapter as unknown as DatabaseService;
     audit = new AuditService(database);
-    platform = new PlatformService(database, audit, departments);
+    storageCalls = [];
+    platform = new PlatformService(database, audit, departments, storage);
 
     // The administrator's own tenant: an institution, which must never appear in
     // the corporate list.
@@ -202,6 +214,195 @@ describe('platform administration', () => {
     expect(overview.activeOrganisations).toBe(1);
     expect(overview.users).toBe(1);
     expect(overview.byType).toEqual([{ type: 'BUSINESS', count: 1 }]);
+  });
+
+  // ------------------------------------------------------------------ erasure
+  const seedTenantRecords = async (tenantId: string) => {
+    const rulePack = await db.query<{ id: string }>(
+      `insert into rule_packs (jurisdiction, version, title, effective_from, hash)
+       values ('XK', 'test-1', 'Test pack', '2026-01-01', 'hash') returning id`,
+    );
+    const packId = rulePack.rows[0].id;
+    await db.query(
+      `insert into documents (tenant_id, filename, mime_type, size_bytes, sha256, storage_key)
+       values ($1, 'invoice.pdf', 'application/pdf', 1024, 'sha', $2)`,
+      [tenantId, `${tenantId}/invoice.pdf`],
+    );
+    await db.query(
+      `insert into tax_computations (tenant_id, tax_type, period_start, period_end, rule_pack_id,
+                                     rule_pack_hash, inputs, result, total_due)
+       values ($1, 'VAT', '2026-01-01', '2026-01-31', $2, 'h', '{}' , '{}', 216)`,
+      [tenantId, packId],
+    );
+    await db.query(
+      `insert into obligations (tenant_id, tax_type, authority, period_start, period_end, amount, due_date)
+       values ($1, 'VAT', 'ATK', '2026-01-01', '2026-01-31', 216, '2026-02-20')`,
+      [tenantId],
+    );
+  };
+
+  it('shows what deleting an organisation would remove, before anything is deleted', async () => {
+    const { tenant } = await create();
+    await seedTenantRecords(tenant.id);
+
+    const preview = await platform.deletionPreview(tenant.id, ADMIN);
+    expect(preview.canDelete).toBe(true);
+    expect(preview.blockers).toEqual([]);
+    expect(preview.requiresConfirmation).toBe('Arta Retail SH.P.K.');
+    expect(preview.counts).toMatchObject({
+      members: 1,
+      documents: 1,
+      documentBytes: 1024,
+      computations: 1,
+      obligations: 1,
+    });
+    // The owner loses their only organisation, so the screen warns about them.
+    expect(preview.accountsToDisable.map((account) => account.email)).toEqual(['arta@arta-retail.example']);
+
+    // Nothing was actually touched by asking.
+    const still = await db.query('select id from tenants where id = $1', [tenant.id]);
+    expect(still.rows).toHaveLength(1);
+  });
+
+  it('refuses to delete unless the organisation name is typed exactly', async () => {
+    const { tenant } = await create();
+
+    await expect(platform.purge(tenant.id, ADMIN, {})).rejects.toThrow(/Type the name of the organisation/i);
+    await expect(platform.purge(tenant.id, ADMIN, { confirm: 'Arta' })).rejects.toThrow(/Type the name of the organisation/i);
+
+    const still = await db.query('select id from tenants where id = $1', [tenant.id]);
+    expect(still.rows).toHaveLength(1);
+  });
+
+  it('deletes an organisation completely, including snapshots the append-only guard protects', async () => {
+    const { tenant } = await create();
+    await seedTenantRecords(tenant.id);
+
+    const result = await platform.purge(tenant.id, ADMIN, {
+      confirm: '  arta retail sh.p.k. ',
+      reason: 'Customer asked for erasure',
+    });
+
+    expect(result.deleted).toBe(true);
+    expect(result.organisationRemoved).toBe(true);
+    expect(result.removed.documents).toBe(1);
+    expect(result.disabledAccounts.map((account) => account.email)).toEqual(['arta@arta-retail.example']);
+    // The stored files are cleared as part of the same operation.
+    expect(storageCalls).toEqual([tenant.id]);
+
+    const tenantRow = await db.query('select id from tenants where id = $1', [tenant.id]);
+    expect(tenantRow.rows).toHaveLength(0);
+
+    for (const table of [
+      'memberships',
+      'documents',
+      'tax_computations',
+      'obligations',
+      'notifications',
+      'settings',
+    ]) {
+      const left = await db.query(`select 1 from ${table} where tenant_id = $1`, [tenant.id]);
+      expect({ table, rows: left.rows.length }).toEqual({ table, rows: 0 });
+    }
+
+    // The owner no longer has a way in: the account is disabled and its sessions
+    // are revoked, but the row itself stays so the audit trail keeps its meaning.
+    const owner = await db.query<{ status: string }>(
+      'select status from users where lower(email) = $1',
+      ['arta@arta-retail.example'],
+    );
+    expect(owner.rows[0].status).toBe('DELETED');
+
+    // The audit chain keeps the record of who erased what — it is not erased with it.
+    const audited = await db.query<{ action: string; actor_id: string; after: Record<string, unknown> }>(
+      `select action, actor_id, after from audit_log where action = 'organisation.deleted'`,
+    );
+    expect(audited.rows).toHaveLength(1);
+    expect(audited.rows[0].actor_id).toBe(ADMIN.userId);
+    expect(audited.rows[0].after).toMatchObject({ reason: 'Customer asked for erasure' });
+
+    // The activity feed still names the organisation after its row is gone.
+    const activity = await platform.activity(5);
+    expect(activity.items[0]).toMatchObject({ action: 'organisation.deleted', tenant_name: 'Arta Retail SH.P.K.' });
+  });
+
+  it('leaves the append-only guard in place for ordinary code', async () => {
+    const { tenant } = await create();
+    await seedTenantRecords(tenant.id);
+
+    await expect(
+      db.query('delete from tax_computations where tenant_id = $1', [tenant.id]),
+    ).rejects.toThrow(/immutable snapshots/i);
+    await expect(platform.purge(tenant.id, ADMIN, { confirm: 'Arta Retail SH.P.K.' })).resolves.toMatchObject({
+      deleted: true,
+    });
+  });
+
+  it('keeps an account that also belongs to another organisation', async () => {
+    const first = await create();
+    const second = await create({ legalName: 'Arta Logistics SH.P.K.', nui: '822222222', vatNumber: null });
+
+    await platform.purge(first.tenant.id, ADMIN, { confirm: 'Arta Retail SH.P.K.' });
+
+    const owner = await db.query<{ id: string; status: string }>(
+      'select id, status from users where lower(email) = $1',
+      ['arta@arta-retail.example'],
+    );
+    expect(owner.rows[0].status).toBe('ACTIVE');
+
+    const memberships = await db.query<{ tenant_id: string }>(
+      'select tenant_id from memberships where user_id = $1',
+      [owner.rows[0].id],
+    );
+    expect(memberships.rows.map((row) => row.tenant_id)).toEqual([second.tenant.id]);
+  });
+
+  it('revives a disabled account when the same person is registered again', async () => {
+    const { tenant } = await create();
+    await platform.purge(tenant.id, ADMIN, { confirm: 'Arta Retail SH.P.K.' });
+
+    const again = await create({
+      legalName: 'Arta Retail SH.P.K.',
+      nui: '811111111',
+      owner: { fullName: 'Arta Krasniqi', email: 'arta@arta-retail.example' },
+    });
+    expect(again.owner.revivedAccount).toBe(true);
+    expect(again.owner.linkedExistingAccount).toBe(false);
+    // A revived account needs a password the person can be told, so one is issued.
+    expect(again.owner.temporaryPassword).toMatch(/^(?=.*[A-Za-z])(?=.*\d).{12,}$/);
+
+    const owner = await db.query<{ status: string }>('select status from users where lower(email) = $1', [
+      'arta@arta-retail.example',
+    ]);
+    expect(owner.rows[0].status).toBe('ACTIVE');
+  });
+
+  it('will not let an administrator delete an organisation they belong to', async () => {
+    const { tenant } = await create();
+    const member: Principal = { ...ADMIN, tenantId: tenant.id, permissions: ['platform:admin', 'document:read'] };
+    // An administrator who also happens to be a member of the organisation.
+    await db.query(
+      `insert into users (id, email, password_hash, full_name) values ($1, $2, 'x', 'Doruntina Hoxha')`,
+      [ADMIN.userId, ADMIN.email],
+    );
+    await db.query(`insert into memberships (user_id, tenant_id, role) values ($1, $2, 'BUSINESS_OWNER')`, [
+      ADMIN.userId,
+      tenant.id,
+    ]);
+
+    const preview = await platform.deletionPreview(tenant.id, member);
+    expect(preview.canDelete).toBe(false);
+    expect(preview.blockers[0]).toMatch(/member of this organisation/i);
+    await expect(platform.purge(tenant.id, member, { confirm: 'Arta Retail SH.P.K.' })).rejects.toThrow(
+      /member of this organisation/i,
+    );
+  });
+
+  it('never deletes an institution tenant', async () => {
+    await expect(platform.deletionPreview(ADMIN.tenantId, ADMIN)).rejects.toThrow(/not found/i);
+    await expect(
+      platform.purge(ADMIN.tenantId, ADMIN, { confirm: 'TAXFLOW AI Operations' }),
+    ).rejects.toThrow(/not found/i);
   });
 
   it('starts a fresh organisation at the first document, and remembers a dismissed guide', async () => {

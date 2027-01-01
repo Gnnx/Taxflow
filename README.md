@@ -208,6 +208,13 @@ what it gets instead of a workspace. From there an administrator:
   outstanding tax, filtered by name, NUI, owner email or status;
 * **suspends or reactivates** an organisation — a suspended organisation keeps
   every row it owns but can no longer sign in or call the API (`TENANT_SUSPENDED`);
+* **deletes a corporate completely** — the confirmation screen lists exactly what
+  will go (documents, ledger, computations, declarations, payroll, property,
+  obligations, payments, notifications) and which accounts will be disabled, then
+  requires the organisation's name to be typed. Everything is removed in one
+  transaction, the stored files are cleared from disk, and an
+  `organisation.deleted` entry stays in the audit chain under the administrator's
+  name;
 * **reads the audit trail** of these actions, which is written into the affected
   organisation's hash chain with the administrator's identity.
 

@@ -155,4 +155,33 @@ erDiagram
 | Risk signals | 5 years, then aggregated | Proportionality |
 | Erasure requests | Identity fields erased, financial records retained with pseudonymised subject, legal basis recorded | Right to erasure vs. legal retention |
 
-Erasure is a workflow, not a delete: the platform records which fields were erased, why retention overrides applied, and produces an audit artifact for the supervisory authority.
+Erasure *within a live tenant* is a workflow, not a delete: the platform records
+which fields were erased, why retention overrides applied, and produces an audit
+artifact for the supervisory authority.
+
+### Deleting a whole organisation
+
+A platform administrator can delete a corporate completely — for an organisation
+that was registered in error, a trial that ended, or a customer who left before
+filing anything. That is a real `DELETE`, because a "deleted" flag is not what the
+request means and would keep the data readable behind a filter.
+
+* Almost every table carries `tenant_id … on delete cascade`, so one
+  `delete from tenants where id = $1` removes the organisation and its data.
+* Two tables do not cascade and are cleared explicitly: `cases` (an institution's
+  case that references the corporate) and `idempotency_keys` (keyed by tenant, no
+  foreign key).
+* `tax_computations` is append-only (`002_integrity`). The erasure runs through
+  `taxflow_purge_tenant(uuid)` (`004_tenant_purge`), which raises the
+  transaction-local flag `taxflow.purge_tenant` for its own statement. The guard
+  is unchanged for every other caller: a plain `delete from tax_computations`
+  still fails, which is asserted in the test suite.
+* `audit_log` is never erased. The `organisation.deleted` row keeps the former
+  tenant id, the organisation's name, the removed counts and the acting
+  administrator, so the activity feed can still name what is gone.
+* Accounts that lose their last organisation are set to `status = 'DELETED'` and
+  their sessions are deleted. The user row stays so audit rows keep pointing at a
+  real person; registering the same email again revives it with a new password.
+* Stored documents are removed from the storage directory after the transaction
+  commits (`StorageService.purgeTenant`). If that step fails the files are already
+  unreachable, and the API reports the failure instead of claiming success.

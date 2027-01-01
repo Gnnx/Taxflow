@@ -129,6 +129,27 @@
 | POST | `/v1/institution/taxpayers/:tenantId/access` | Audited drill-down inside a grant |
 | GET | `/v1/institution/audit` | Administrative audit log |
 
+### Platform administration (`platform:admin` only)
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/platform/overview` | Organisations, users, documents, outstanding tax |
+| GET | `/v1/platform/activity` | `organisation.*` entries from the audit chain |
+| GET | `/v1/platform/tenants` | List with owner, member and document counts (`query`, `status`, `type`) |
+| POST | `/v1/platform/tenants` | Register a corporate, its owner and defaults in one transaction |
+| PATCH | `/v1/platform/tenants/:id` | Status (`ACTIVE`/`SUSPENDED`/`CLOSED`), display name, NUI, VAT flag, industry |
+| GET | `/v1/platform/tenants/:id/deletion-preview` | What a deletion would remove, and which accounts it would disable |
+| DELETE | `/v1/platform/tenants/:id` | Erase the organisation; body `{confirm, reason?}` where `confirm` must equal the legal name |
+
+`DELETE` removes the tenant and everything cascading from it — memberships,
+documents and their stored files, extractions, ledger, tax computations (the
+append-only guard is lifted only inside `taxflow_purge_tenant()`), declarations,
+payroll, property, obligations, payments, risk signals, grants, notifications and
+settings — plus the two tables that do not cascade (institution cases, replay
+cache). Accounts that lose their last organisation are disabled (`status` becomes
+`DELETED`, sessions revoked) rather than deleted; the audit entry
+`organisation.deleted` survives the deletion. Institution tenants
+(`type = 'INSTITUTION'`) return 404 and can never be erased here.
+
 ### Notifications & admin
 | Method | Path | Notes |
 | --- | --- | --- |

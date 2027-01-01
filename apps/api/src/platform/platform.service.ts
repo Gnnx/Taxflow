@@ -6,6 +6,7 @@ import { DatabaseService } from '../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { AppError } from '../common/errors';
 import { Principal } from '../rbac/request-context';
+import { StorageService } from '../storage/storage.service';
 
 /** Tenant types a platform administrator may create from the UI. */
 export const MANAGEABLE_TYPES = ['BUSINESS', 'ACCOUNTING_FIRM', 'PERSONAL'] as const;
@@ -58,6 +59,7 @@ export class PlatformService {
     private readonly db: DatabaseService,
     private readonly audit: AuditService,
     @Inject(CONFIG) private readonly config: ConfigService,
+    private readonly storage: StorageService,
   ) {}
 
   // ------------------------------------------------------------------ read
@@ -168,7 +170,8 @@ export class PlatformService {
       after: Record<string, unknown> | null;
     }>(
       `select a.id, a.action, a.actor_email, a.entity_id, a.created_at, a.after,
-              coalesce(t.display_name, t.legal_name) as tenant_name
+              coalesce(t.display_name, t.legal_name,
+                       a.after ->> 'legalName', a.before ->> 'legalName') as tenant_name
          from audit_log a left join tenants t on t.id = coalesce(a.entity_id, a.tenant_id)
         where a.action like 'organisation.%'
         order by a.created_at desc, a.id desc
@@ -252,17 +255,22 @@ export class PlatformService {
       }
     }
 
-    const existingUser = await this.db.one<{ id: string; full_name: string }>(
-      'select id, full_name from users where lower(email) = $1',
+    const existingUser = await this.db.one<{ id: string; full_name: string; status: string }>(
+      'select id, full_name, status from users where lower(email) = $1',
       [email],
     );
 
     // An account that already exists is linked to the new organisation instead of
-    // being recreated — one person can own several corporates.
+    // being recreated — one person can own several corporates. The exception is a
+    // tombstone: deleting an organisation disables the accounts that lost their
+    // last one, so the same person (or the same email) starting again revives it
+    // with a fresh password rather than being locked out of their own address.
+    const revived = existingUser?.status === 'DELETED' ? existingUser : null;
+    const linked = existingUser && !revived ? existingUser : null;
     const supplied = input.owner.password?.trim();
-    const password = existingUser ? null : supplied || temporaryPassword();
-    const generated = !existingUser && !supplied;
-    if (!existingUser) assertPasswordPolicy(password!);
+    const password = linked ? null : supplied || temporaryPassword();
+    const generated = !linked && !supplied;
+    if (!linked) assertPasswordPolicy(password!);
     const passwordHash = password ? await bcrypt.hash(password, this.config.values.security.bcryptRounds) : null;
 
     const role = OWNER_ROLE[type];
@@ -285,12 +293,20 @@ export class PlatformService {
       );
 
       const user =
-        existingUser ??
-        (await this.db.one<{ id: string }>(
-          `insert into users (email, password_hash, full_name, locale)
-           values ($1,$2,$3,$4) returning id`,
-          [email, passwordHash, ownerName, input.owner.locale === 'en' ? 'en' : 'sq'],
-        ))!;
+        linked ??
+        (revived
+          ? (await this.db.one<{ id: string }>(
+              `update users
+                  set password_hash = $2, full_name = $3, locale = $4, status = 'ACTIVE',
+                      failed_login_count = 0, locked_until = null, updated_at = now()
+                where id = $1 returning id`,
+              [revived.id, passwordHash, ownerName, input.owner.locale === 'en' ? 'en' : 'sq'],
+            ))!
+          : (await this.db.one<{ id: string }>(
+              `insert into users (email, password_hash, full_name, locale)
+               values ($1,$2,$3,$4) returning id`,
+              [email, passwordHash, ownerName, input.owner.locale === 'en' ? 'en' : 'sq'],
+            ))!);
 
       await this.db.query('insert into memberships (user_id, tenant_id, role) values ($1,$2,$3)', [
         user.id,
@@ -320,7 +336,15 @@ export class PlatformService {
         action: 'organisation.created',
         entityType: 'tenant',
         entityId: tenant!.id,
-        after: { legalName, type, nui, ownerEmail: email, ownerRole: role, linkedExistingUser: Boolean(existingUser) },
+        after: {
+          legalName,
+          type,
+          nui,
+          ownerEmail: email,
+          ownerRole: role,
+          linkedExistingUser: Boolean(linked),
+          revivedAccount: Boolean(revived),
+        },
         ...input.meta,
       });
 
@@ -331,9 +355,10 @@ export class PlatformService {
       tenant: result,
       owner: {
         email,
-        fullName: existingUser?.full_name ?? ownerName,
+        fullName: linked?.full_name ?? ownerName,
         role,
-        linkedExistingAccount: Boolean(existingUser),
+        linkedExistingAccount: Boolean(linked),
+        revivedAccount: Boolean(revived),
         // Only a password the platform generated is echoed back, exactly once,
         // so the administrator can hand it over. A password the administrator
         // typed stays secret, and either way only the hash is stored.
@@ -396,6 +421,204 @@ export class PlatformService {
     });
 
     return { tenant };
+  }
+  // ----------------------------------------------------------------- erase
+  /**
+   * What deleting this organisation would remove, computed before anything is
+   * touched. The administrator sees the size of the action (documents, ledger
+   * lines, tax snapshots) and which accounts will lose their last organisation,
+   * and the UI can disable the button for an organisation that must not go.
+   */
+  async deletionPreview(id: string, principal: Principal) {
+    const tenant = await this.db.one<OrganisationRow>(
+      `select id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, status, created_at
+         from tenants where id = $1 and type <> 'INSTITUTION'`,
+      [id],
+    );
+    if (!tenant) throw AppError.notFound('TENANT_NOT_FOUND', 'Organisation not found');
+
+    const counts = await this.db.one<Record<string, string>>(
+      `select
+         (select count(*) from memberships where tenant_id = $1 and status = 'ACTIVE')          as members,
+         (select count(*) from documents where tenant_id = $1)                                 as documents,
+         (select coalesce(sum(size_bytes), 0) from documents where tenant_id = $1)             as document_bytes,
+         (select count(*) from ledger_entries where tenant_id = $1)                            as ledger_entries,
+         (select count(*) from tax_computations where tenant_id = $1)                          as computations,
+         (select count(*) from declarations where tenant_id = $1)                              as declarations,
+         (select count(*) from payroll_runs where tenant_id = $1)                              as payroll_runs,
+         (select count(*) from employees where tenant_id = $1)                                 as employees,
+         (select count(*) from properties where tenant_id = $1)                                as properties,
+         (select count(*) from obligations where tenant_id = $1)                               as obligations,
+         (select count(*) from payments where tenant_id = $1)                                  as payments,
+         (select count(*) from risk_signals where tenant_id = $1)                              as risk_signals,
+         (select count(*) from assistant_conversations where tenant_id = $1)                   as conversations,
+         (select count(*) from engagements where firm_tenant_id = $1 or client_tenant_id = $1) as engagements,
+         (select count(*) from invitations where tenant_id = $1)                               as invitations,
+         (select count(*) from cases where tenant_id = $1)                                     as institution_cases,
+         (select coalesce(sum(amount - paid_amount), 0) from obligations
+           where tenant_id = $1 and status in ('OPEN','PARTIAL','OVERDUE'))                    as outstanding`,
+      [id],
+    );
+
+    // Accounts that will be left with no organisation at all. They are disabled
+    // rather than deleted: the row keeps the audit trail readable, and the same
+    // person can be registered again later.
+    const accounts = await this.db.query<{ id: string; email: string; full_name: string; role: string }>(
+      `select u.id, u.email, u.full_name, mm.role
+         from memberships mm join users u on u.id = mm.user_id
+        where mm.tenant_id = $1
+          and u.status = 'ACTIVE'
+          and not exists (
+            select 1 from memberships other
+             where other.user_id = u.id and other.tenant_id <> $1 and other.status = 'ACTIVE'
+          )
+        order by mm.role, u.email`,
+      [id],
+    );
+
+    const selfMembership = await this.db.one<{ id: string }>(
+      `select id from memberships where tenant_id = $1 and user_id = $2 and status = 'ACTIVE'`,
+      [id, principal.userId],
+    );
+
+    const number = (value: string | undefined | null) => Number(value ?? 0);
+    return {
+      tenant,
+      requiresConfirmation: tenant.legal_name,
+      canDelete: !selfMembership,
+      blockers: selfMembership
+        ? ['You are a member of this organisation, so you cannot delete it. Another platform administrator has to.']
+        : [],
+      counts: {
+        members: number(counts?.members),
+        documents: number(counts?.documents),
+        documentBytes: number(counts?.document_bytes),
+        ledgerEntries: number(counts?.ledger_entries),
+        computations: number(counts?.computations),
+        declarations: number(counts?.declarations),
+        payrollRuns: number(counts?.payroll_runs),
+        employees: number(counts?.employees),
+        properties: number(counts?.properties),
+        obligations: number(counts?.obligations),
+        payments: number(counts?.payments),
+        riskSignals: number(counts?.risk_signals),
+        conversations: number(counts?.conversations),
+        engagements: number(counts?.engagements),
+        invitations: number(counts?.invitations),
+        institutionCases: number(counts?.institution_cases),
+      },
+      outstanding: number(counts?.outstanding),
+      accountsToDisable: accounts,
+    };
+  }
+
+  /**
+   * Delete an organisation completely: the corporate, its members, documents and
+   * stored files, ledger, tax snapshots, declarations, payroll, property,
+   * obligations, payments and notifications.
+   *
+   * Three things are deliberately kept, and the audit entry says so:
+   *  - the audit chain itself (append-only, it is the record that this happened),
+   *  - the acting administrator's identity, so the action is never anonymous,
+   *  - accounts that belong to another organisation too, which stay usable.
+   *
+   * Accounts left with no organisation are disabled (status DELETED) and their
+   * sessions are revoked, so nobody keeps a way in; registering the same email
+   * again revives the account with a fresh password.
+   */
+  async purge(id: string, principal: Principal, input: { confirm?: string; reason?: string }) {
+    const preview = await this.deletionPreview(id, principal);
+
+    const confirmation = String(input.confirm ?? '').trim();
+    if (confirmation.toLowerCase() !== preview.tenant.legal_name.trim().toLowerCase()) {
+      throw AppError.badRequest(
+        'CONFIRMATION_MISMATCH',
+        `Type the name of the organisation exactly (${preview.tenant.legal_name}) to confirm the deletion`,
+      );
+    }
+    if (!preview.canDelete) {
+      throw AppError.conflict('CANNOT_DELETE_OWN_ORGANISATION', preview.blockers[0]);
+    }
+
+    const reason = String(input.reason ?? '').trim().slice(0, 500) || null;
+    const accountIds = preview.accountsToDisable.map((account) => account.id);
+
+    const removed = await this.db.tx(async () => {
+      // Erasure happens in one SQL function so the append-only guard on
+      // tax_computations is lifted for that statement's transaction only. It
+      // removes the tenant and everything that cascades from it: memberships,
+      // invitations, engagements, fiscal periods, documents and extractions,
+      // ledger entries, computations, declarations, income sources, deductions,
+      // properties and bills, employees and payroll, obligations, payments and
+      // matches, risk, assistant conversations, data-sharing grants,
+      // notifications, settings — plus the two tables that do not cascade,
+      // institution cases and the replay cache.
+      const purged = await this.db.scalar<number>('select taxflow_purge_tenant($1)', [id]);
+
+      if (accountIds.length) {
+        await this.db.query('delete from sessions where user_id = any($1::uuid[])', [accountIds]);
+        await this.db.query(
+          `update users
+              set status = 'DELETED', failed_login_count = 0, locked_until = null, updated_at = now()
+            where id = any($1::uuid[])`,
+          [accountIds],
+        );
+      }
+
+      await this.audit.record({
+        tenantId: id,
+        actorId: principal.userId,
+        actorEmail: principal.email,
+        action: 'organisation.deleted',
+        entityType: 'tenant',
+        entityId: id,
+        before: {
+          legalName: preview.tenant.legal_name,
+          displayName: preview.tenant.display_name,
+          type: preview.tenant.type,
+          nui: preview.tenant.nui,
+          status: preview.tenant.status,
+          createdAt: preview.tenant.created_at,
+        },
+        after: {
+          reason,
+          removed: preview.counts,
+          disabledAccounts: preview.accountsToDisable.map((account) => account.email),
+        },
+        ip: principal.ip,
+        userAgent: principal.userAgent,
+        requestId: principal.requestId,
+      });
+
+      return Number(purged ?? 0);
+    });
+
+    // Stored files live outside the transaction. If this step fails after the
+    // rows are gone the files are unreachable anyway, so the outcome is reported
+    // instead of being hidden behind a success message.
+    let storage: { removedFiles: number; removedBytes: number } | null = null;
+    try {
+      storage = await this.storage.purgeTenant(id);
+    } catch {
+      storage = null;
+    }
+
+    return {
+      deleted: true,
+      tenant: { id, legalName: preview.tenant.legal_name, displayName: preview.tenant.display_name },
+      // false would mean the organisation was already gone when the call landed.
+      organisationRemoved: removed > 0,
+      removed: preview.counts,
+      disabledAccounts: preview.accountsToDisable.map((account) => ({
+        email: account.email,
+        fullName: account.full_name,
+      })),
+      storage: {
+        cleared: storage !== null,
+        removedFiles: storage?.removedFiles ?? 0,
+        removedBytes: storage?.removedBytes ?? 0,
+      },
+    };
   }
 }
 

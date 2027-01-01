@@ -78,6 +78,43 @@ interface CreatedOrganisation {
   };
 }
 
+interface DeletionCounts {
+  members: number;
+  documents: number;
+  documentBytes: number;
+  ledgerEntries: number;
+  computations: number;
+  declarations: number;
+  payrollRuns: number;
+  employees: number;
+  properties: number;
+  obligations: number;
+  payments: number;
+  riskSignals: number;
+  conversations: number;
+  engagements: number;
+  invitations: number;
+  institutionCases: number;
+}
+
+interface DeletionPreview {
+  tenant: { id: string; legal_name: string; display_name: string | null; type: string; status: string };
+  requiresConfirmation: string;
+  canDelete: boolean;
+  blockers: string[];
+  counts: DeletionCounts;
+  outstanding: number;
+  accountsToDisable: { id: string; email: string; full_name: string; role: string }[];
+}
+
+interface DeletionResult {
+  deleted: boolean;
+  tenant: { id: string; legalName: string };
+  removed: DeletionCounts;
+  disabledAccounts: { email: string; fullName: string }[];
+  storage: { cleared: boolean; removedFiles: number; removedBytes: number };
+}
+
 const TYPES = [
   { value: 'BUSINESS', sq: 'Biznes (SH.P.K.)', en: 'Business (LLC)' },
   { value: 'ACCOUNTING_FIRM', sq: 'Firmë kontabiliteti', en: 'Accounting firm' },
@@ -88,6 +125,7 @@ const ACTIVITY_LABELS: Record<string, { sq: string; en: string }> = {
   'organisation.created': { sq: 'Korporatë e re', en: 'Corporate created' },
   'organisation.status_changed': { sq: 'Statusi u ndryshua', en: 'Status changed' },
   'organisation.updated': { sq: 'Të dhënat u përditësuan', en: 'Details updated' },
+  'organisation.deleted': { sq: 'Korporata u fshi', en: 'Corporate deleted' },
 };
 
 const emptyForm = {
@@ -132,6 +170,11 @@ export default function PlatformPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedOrganisation | null>(null);
+  const [removing, setRemoving] = useState<Organisation | null>(null);
+  const [preview, setPreview] = useState<DeletionPreview | null>(null);
+  const [confirmName, setConfirmName] = useState('');
+  const [reason, setReason] = useState('');
+  const [deleted, setDeleted] = useState<DeletionResult | null>(null);
 
   const set = (field: keyof typeof emptyForm) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((current) => ({
@@ -195,6 +238,45 @@ export default function PlatformPage() {
     }
   };
 
+  /**
+   * Deletion always starts with the server's own description of what would be
+   * removed, so the administrator confirms the real thing and not the row label.
+   */
+  const openDeletion = async (organisation: Organisation) => {
+    setRemoving(organisation);
+    setPreview(null);
+    setConfirmName('');
+    setReason('');
+    setError(null);
+    try {
+      setPreview(await api<DeletionPreview>(`/v1/platform/tenants/${organisation.id}/deletion-preview`));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load what would be deleted');
+    }
+  };
+
+  const remove = async () => {
+    if (!removing) return;
+    setBusy(removing.id);
+    setError(null);
+    try {
+      const result = await api<DeletionResult>(`/v1/platform/tenants/${removing.id}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ confirm: confirmName, reason: reason || undefined }),
+      });
+      setDeleted(result);
+      setRemoving(null);
+      setPreview(null);
+      organisations.reload();
+      overview.reload();
+      activity.reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Delete failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const data = overview.data;
   const items = organisations.data?.items ?? [];
 
@@ -250,6 +332,42 @@ export default function PlatformPage() {
               </p>
             ) : null}
             <button className="mt-2 text-2xs underline" onClick={() => setCreated(null)}>
+              {sq ? 'Mbyll' : 'Dismiss'}
+            </button>
+          </Notice>
+        </div>
+      ) : null}
+
+      {deleted ? (
+        <div className="mb-4">
+          <Notice tone="warn">
+            <p className="font-semibold">
+              {deleted.tenant.legalName} — {sq ? 'u fshi përgjithmonë' : 'permanently deleted'}
+            </p>
+            <p className="mt-1 text-xs">
+              {sq
+                ? `U hoqën ${formatNumber(deleted.removed.documents)} dokumente, ${formatNumber(deleted.removed.ledgerEntries)} zëra libri, ${formatNumber(deleted.removed.computations)} llogaritje tatimore, ${formatNumber(deleted.removed.declarations)} deklarata dhe ${formatNumber(deleted.removed.members)} anëtarë.`
+                : `${formatNumber(deleted.removed.documents)} documents, ${formatNumber(deleted.removed.ledgerEntries)} ledger entries, ${formatNumber(deleted.removed.computations)} tax computations, ${formatNumber(deleted.removed.declarations)} declarations and ${formatNumber(deleted.removed.members)} members were removed.`}
+            </p>
+            <p className="mt-1 text-xs">
+              {deleted.disabledAccounts.length
+                ? sq
+                  ? `Llogaritë pa korporatë tjetër u çaktivizuan: ${deleted.disabledAccounts.map((account) => account.email).join(', ')}. Regjistrimi i së njëjtës email më vonë e riaktivizon llogarinë me fjalëkalim të re.`
+                  : `Accounts left without any organisation were disabled: ${deleted.disabledAccounts.map((account) => account.email).join(', ')}. Registering the same email again revives the account with a new password.`
+                : sq
+                  ? 'Çdo llogari e prekur i përkiste edhe një korporate tjetër, ndaj mbeti e hapur. Fshirja është shënuar në zinxhirin e auditimit.'
+                  : 'Every affected account also belonged to another corporate, so it stayed open. The deletion is recorded in the audit chain.'}
+            </p>
+            <p className="mt-1 text-2xs text-muted">
+              {deleted.storage.cleared
+                ? sq
+                  ? `Skedarët e ruajtur u fshinë (${formatNumber(deleted.storage.removedFiles)}).`
+                  : `Stored files were removed (${formatNumber(deleted.storage.removedFiles)}).`
+                : sq
+                  ? 'Skedarët e ruajtur u shkëputën nga baza; pastrimi i hapësirës së ruajtjes dështoi dhe duhet kontrolluar.'
+                  : 'Stored files are unreachable, but clearing the storage directory failed and needs a check.'}
+            </p>
+            <button className="mt-2 text-2xs underline" onClick={() => setDeleted(null)}>
               {sq ? 'Mbyll' : 'Dismiss'}
             </button>
           </Notice>
@@ -340,25 +458,36 @@ export default function PlatformPage() {
                       <StatusBadge status={organisation.status} />
                     </td>
                     <td className="text-right">
-                      {organisation.status === 'SUSPENDED' ? (
+                      <div className="flex items-center justify-end gap-1">
+                        {organisation.status === 'SUSPENDED' ? (
+                          <Button
+                            variant="secondary"
+                            className="text-2xs"
+                            disabled={busy !== null}
+                            onClick={() => setStatus(organisation, 'ACTIVE')}
+                          >
+                            {sq ? 'Riaktivizo' : 'Reactivate'}
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="ghost"
+                            className="text-2xs"
+                            disabled={busy !== null}
+                            onClick={() => setStatus(organisation, 'SUSPENDED')}
+                          >
+                            {sq ? 'Pezullo' : 'Suspend'}
+                          </Button>
+                        )}
                         <Button
-                          variant="secondary"
+                          variant="danger"
                           className="text-2xs"
                           disabled={busy !== null}
-                          onClick={() => setStatus(organisation, 'ACTIVE')}
+                          onClick={() => openDeletion(organisation)}
+                          title={sq ? 'Fshi përgjithmonë' : 'Delete permanently'}
                         >
-                          {sq ? 'Riaktivizo' : 'Reactivate'}
+                          {sq ? 'Fshi' : 'Delete'}
                         </Button>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          className="text-2xs"
-                          disabled={busy !== null}
-                          onClick={() => setStatus(organisation, 'SUSPENDED')}
-                        >
-                          {sq ? 'Pezullo' : 'Suspend'}
-                        </Button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -416,6 +545,11 @@ export default function PlatformPage() {
               {sq
                 ? 'Pezullimi bllokon çdo veprim të mëtejshëm në atë korporatë; të dhënat mbeten të paprekura.'
                 : 'Suspending blocks further activity in that corporate; the data stays untouched.'}
+            </li>
+            <li>
+              {sq
+                ? 'Fshirja është e plotë dhe e pakthyeshme: korporata, dokumentet, skedarët, librat, llogaritjet dhe deklaratat hiqen. Kërkon të shkruash emrin e korporatës dhe lihet në auditim me emrin tënd.'
+                : 'Deleting is complete and irreversible: the corporate, its documents, stored files, books, computations and declarations go. It requires typing the organisation name and is recorded in the audit chain under your name.'}
             </li>
             <li>
               {sq
@@ -542,6 +676,140 @@ export default function PlatformPage() {
             ))}
           </div>
         </div>
+      </Modal>
+      <Modal
+        open={removing !== null}
+        title={sq ? 'Fshi korporatën përgjithmonë' : 'Delete the corporate permanently'}
+        onClose={() => { if (busy === null) { setRemoving(null); setPreview(null); } }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => { setRemoving(null); setPreview(null); }} disabled={busy !== null}>
+              {sq ? 'Anulo' : 'Cancel'}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={remove}
+              disabled={
+                busy !== null ||
+                !preview ||
+                !preview.canDelete ||
+                confirmName.trim().toLowerCase() !== (preview?.requiresConfirmation ?? '').trim().toLowerCase()
+              }
+            >
+              {busy ? (sq ? 'Duke fshirë…' : 'Deleting…') : sq ? 'Fshi përgjithmonë' : 'Delete permanently'}
+            </Button>
+          </>
+        }
+      >
+        {!preview ? (
+          <Skeleton rows={4} />
+        ) : (
+          <div className="grid gap-3">
+            <Notice tone="warn">
+              <p className="font-semibold">
+                {sq
+                  ? `${preview.tenant.legal_name} do të fshihet me të gjitha të dhënat e saj.`
+                  : `${preview.tenant.legal_name} and all of its data will be deleted.`}
+              </p>
+              <p className="mt-1 text-xs">
+                {sq
+                  ? 'Ky veprim nuk mund të kthehet. Nuk ka arkiv ose fshirje të butë: rreshtat hiqen nga baza dhe skedarët nga ruajtja.'
+                  : 'This cannot be undone. There is no archive and no soft delete: the rows leave the database and the files leave storage.'}
+              </p>
+            </Notice>
+
+            {preview.blockers.length ? (
+              <ErrorNote message={preview.blockers[0]} />
+            ) : null}
+
+            <div>
+              <p className="label">{sq ? 'Çfarë do të hiqet' : 'What will be removed'}</p>
+              <div className="grid grid-cols-2 gap-1 text-xs">
+                {(
+                  [
+                    [sq ? 'Anëtarë' : 'Members', preview.counts.members],
+                    [sq ? 'Dokumente' : 'Documents', preview.counts.documents],
+                    [sq ? 'Zëra libri' : 'Ledger entries', preview.counts.ledgerEntries],
+                    [sq ? 'Llogaritje tatimore' : 'Tax computations', preview.counts.computations],
+                    [sq ? 'Deklarata' : 'Declarations', preview.counts.declarations],
+                    [sq ? 'Detyrime' : 'Obligations', preview.counts.obligations],
+                    [sq ? 'Pagesa' : 'Payments', preview.counts.payments],
+                    [sq ? 'Punonjës' : 'Employees', preview.counts.employees],
+                    [sq ? 'Prona' : 'Properties', preview.counts.properties],
+                    [sq ? 'Rregulla risku' : 'Risk signals', preview.counts.riskSignals],
+                    [sq ? 'Biseda me asistentin' : 'Assistant chats', preview.counts.conversations],
+                    [sq ? 'Çështje institucioni' : 'Institution cases', preview.counts.institutionCases],
+                  ] as [string, number][]
+                ).map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-2 border-b border-line/60 py-1">
+                    <span className="text-muted">{label}</span>
+                    <span className={value > 0 ? 'font-medium text-ink' : 'text-muted'}>{formatNumber(value)}</span>
+                  </div>
+                ))}
+              </div>
+              {preview.counts.documentBytes > 0 ? (
+                <p className="mt-1 text-2xs text-muted">
+                  {sq ? 'Skedarë të ruajtur' : 'Stored files'}: {formatNumber(Math.round(preview.counts.documentBytes / 1024))} KB
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <p className="label">{sq ? 'Llogaritë që çaktivizohen' : 'Accounts that get disabled'}</p>
+              {preview.accountsToDisable.length === 0 ? (
+                <p className="text-xs text-muted">
+                  {sq
+                    ? 'Asnjë llogari nuk humbet aksesin — të gjitha i përkasin edhe një korporate tjetër.'
+                    : 'No account loses access — every one of them also belongs to another corporate.'}
+                </p>
+              ) : (
+                <ul className="space-y-1 text-xs">
+                  {preview.accountsToDisable.map((account) => (
+                    <li key={account.id} className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-ink">{account.full_name}</span>
+                      <span className="text-2xs text-muted">{account.email}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-1 text-2xs text-muted">
+                {sq
+                  ? 'Llogaritë nuk fshihen: çaktivizohen dhe sesionet mbyllen, ndaj emri mbetet i lexueshëm në auditim. Regjistrimi i së njëjtës email më vonë e riaktivizon llogarinë.'
+                  : 'Accounts are not deleted: they are disabled and their sessions revoked, so the audit trail keeps its meaning. Registering the same email again revives the account.'}
+              </p>
+            </div>
+
+            <div className="grid gap-1">
+              <label className="label" htmlFor="delete-reason">{sq ? 'Arsyeja (opsionale)' : 'Reason (optional)'}</label>
+              <input
+                id="delete-reason"
+                className="input"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                placeholder={sq ? 'Kërkesë e klientit për fshirje' : 'Customer asked for erasure'}
+              />
+            </div>
+
+            <div className="grid gap-1">
+              <label className="label" htmlFor="delete-confirm">
+                {sq ? 'Shkruaj emrin e korporatës për të konfirmuar' : 'Type the organisation name to confirm'}
+              </label>
+              <input
+                id="delete-confirm"
+                className="input font-mono"
+                value={confirmName}
+                onChange={(event) => setConfirmName(event.target.value)}
+                placeholder={preview.requiresConfirmation}
+                autoComplete="off"
+                aria-describedby="delete-confirm-hint"
+              />
+              <p id="delete-confirm-hint" className="text-2xs text-muted">
+                {sq ? 'Duhet të përputhet saktësisht me' : 'Must match exactly'}{' '}
+                <span className="font-mono text-ink">{preview.requiresConfirmation}</span>
+              </p>
+            </div>
+          </div>
+        )}
       </Modal>
     </>
   );
