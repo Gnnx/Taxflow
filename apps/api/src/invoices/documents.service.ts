@@ -679,6 +679,134 @@ export class DocumentsService implements OnModuleInit {
     return { id, status: 'REJECTED' };
   }
 
+  /* --------------------------------------------------------------- delete -- */
+
+  /**
+   * Delete a document the organisation uploaded by mistake.
+   *
+   * A mis-upload is usually still in review, so the common case is a plain
+   * delete: the row, its extractions and the stored file. But people also approve
+   * the wrong invoice, so an approved document can be deleted too — with one
+   * explicit acknowledgement, because that also removes the ledger entry it
+   * posted and changes the tax position. Two things refuse instead of guessing:
+   * a period already filed in a declaration (amend the declaration first, so a
+   * filed period never changes under the tax authority's feet) and a document
+   * another record depends on (a payment confirmation, a property bill, an income
+   * source, a deduction claim).
+   */
+  async remove(principal: Principal, id: string, options: { acknowledgeApproved?: boolean } = {}) {
+    const document = await this.db.one<DocumentRow>('select * from documents where id = $1 and tenant_id = $2', [id, principal.tenantId]);
+    if (!document) throw AppError.notFound('DOCUMENT_NOT_FOUND', 'Document not found');
+
+    const entry = await this.db.one<{
+      id: string;
+      occurred_on: string;
+      net_amount: string;
+      vat_amount: string;
+      direction: string;
+      account_code: string;
+    }>(
+      `select id, occurred_on, net_amount, vat_amount, direction, account_code
+         from ledger_entries where document_id = $1 limit 1`,
+      [id],
+    );
+
+    // Drivers differ on DATE types (string, Date); the books speak in plain dates.
+    const rawDate: unknown = entry?.occurred_on;
+    const entryDate = entry ? (rawDate instanceof Date ? rawDate.toISOString() : String(rawDate)).slice(0, 10) : null;
+
+    if (entry && !options.acknowledgeApproved) {
+      throw AppError.conflict(
+        'DOCUMENT_APPROVED',
+        'This document is already posted to the ledger. Deleting it also removes that ledger entry and recalculates the tax position — confirm to continue.',
+      );
+    }
+
+    if (entry) {
+      const filed = await this.db.one<{ period_start: string; period_end: string; status: string }>(
+        `select period_start, period_end, status from declarations
+          where tenant_id = $1 and status in ('SUBMITTED','ACCEPTED')
+            and period_start <= $2 and period_end >= $2
+          order by period_start desc limit 1`,
+        [principal.tenantId, entryDate],
+      );
+      if (filed) {
+        throw AppError.conflict(
+          'DECLARATION_FILED',
+          `The period ${filed.period_start} – ${filed.period_end} is already filed (${filed.status}). Amend or withdraw that declaration before deleting this document, so a filed period never changes silently.`,
+        );
+      }
+    }
+
+    // Records that point at the document without a cascade: deleting it would
+    // break them, so say what depends on it instead of failing on a constraint.
+    const dependencies = await this.db.query<{ kind: string; count: string }>(
+      `select 'payment' as kind, count(*) as count from payments where confirmation_document_id = $1
+       union all select 'property bill', count(*) from property_tax_bills where document_id = $1
+       union all select 'income source', count(*) from income_sources where document_id = $1
+       union all select 'deduction claim', count(*) from deduction_claims where evidence_document_id = $1`,
+      [id],
+    );
+    const used = dependencies.filter((row) => Number(row.count) > 0).map((row) => `${row.count} ${row.kind}(s)`);
+    if (used.length) {
+      throw AppError.conflict(
+        'DOCUMENT_IN_USE',
+        `This document is referenced by ${used.join(', ')}. Remove or replace that link first.`,
+      );
+    }
+
+    await this.db.tx(async () => {
+      await this.db.query('delete from ledger_entries where document_id = $1', [id]);
+      // Extractions cascade from documents.
+      await this.db.query('delete from documents where id = $1', [id]);
+
+      await this.audit.record({
+        tenantId: principal.tenantId,
+        actorId: principal.userId,
+        actorEmail: principal.email,
+        action: 'document.deleted',
+        entityType: 'document',
+        entityId: id,
+        before: {
+          filename: document.filename,
+          status: document.status,
+          sha256: document.sha256,
+          size: document.size_bytes,
+          kind: document.kind,
+          approvedAt: document.approved_at,
+        },
+        after: {
+          ledgerEntryRemoved: entry
+            ? {
+                id: entry.id,
+                occurredOn: entryDate,
+                direction: entry.direction,
+                accountCode: entry.account_code,
+                net: Number(entry.net_amount),
+                vat: Number(entry.vat_amount),
+              }
+            : null,
+        },
+        ip: principal.ip,
+        requestId: principal.requestId,
+      });
+    });
+
+    // Files live outside the transaction; if this fails the row is already gone
+    // and the file is unreachable, so the outcome is reported rather than hidden.
+    const fileRemoved = await this.storage.remove(document.storage_key);
+
+    return {
+      id,
+      deleted: true,
+      filename: document.filename,
+      status: document.status,
+      ledgerEntriesRemoved: entry ? 1 : 0,
+      taxPositionChanged: Boolean(entry),
+      fileRemoved,
+    };
+  }
+
   async reextract(principal: Principal, id: string) {
     const document = await this.db.one<DocumentRow>('select * from documents where id = $1 and tenant_id = $2', [id, principal.tenantId]);
     if (!document) throw AppError.notFound('DOCUMENT_NOT_FOUND', 'Document not found');

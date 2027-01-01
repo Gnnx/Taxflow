@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
@@ -87,6 +87,17 @@ export class DocumentsController {
   @Post('documents/:id/reject')
   async reject(@CurrentPrincipal() principal: Principal, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.documents.reject(principal, id, String(body.reason ?? ''));
+  }
+
+  /**
+   * Delete a document uploaded by mistake. An approved document needs the extra
+   * acknowledgement because its ledger entry goes with it; the service refuses
+   * outright when the period is already filed in a declaration.
+   */
+  @Require('document:delete')
+  @Delete('documents/:id')
+  async remove(@CurrentPrincipal() principal: Principal, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.documents.remove(principal, id, { acknowledgeApproved: Boolean(body?.acknowledgeApproved) });
   }
 
   @Require('document:upload')

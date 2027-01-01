@@ -43,6 +43,7 @@
 | POST | `/v1/documents/:id/approve` | Creates ledger entry; requires `document:approve` |
 | POST | `/v1/documents/:id/reject` | Reason required |
 | POST | `/v1/documents/:id/reextract` | Re-runs extraction |
+| DELETE | `/v1/documents/:id` | Delete a document uploaded by mistake (`document:delete`); approved ones need `{acknowledgeApproved:true}` and take their ledger entry with them |
 | GET | `/v1/documents/duplicates` | Possible duplicates with evidence |
 
 ### Tax
