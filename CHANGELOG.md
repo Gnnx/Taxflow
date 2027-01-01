@@ -19,7 +19,7 @@ _The app can now be uploaded and run as a website without building anything_
   the production dependencies, `START.sh` / `START-WINDOWS.cmd`, `.env.example` and a
   `README-WEBSITE.txt` that explains the whole deployment. A host unpacks it and runs
   `node server.mjs` — no `npm install`, no build step, no Python. It is attached to every
-  release next to the Windows download (`Website bundle` workflow, on tags and by hand).
+  release next to the Windows download (`Web bundle` workflow, on tags and by hand).
 - `docs/DEPLOY.md` gained a **Route 0** for that zip, and `.env.example` in the
   repository root documents every variable a deployment can set.
 - **`GET /health` on the web app.** Hosts check one URL; this answers `200` with the
