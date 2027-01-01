@@ -1,9 +1,16 @@
 name: Web bundle
 
-# Builds the small source bundle you upload to a web host (the one that runs
-# `npm ci && npm run build && npm start` on the server) and attaches it to the
-# release, next to the Windows app. It runs on every tag, and can be dispatched
-# by hand for a tag that was published before this workflow existed.
+# Builds what you upload to a web host and attaches it to the release, next to
+# the Windows app:
+#
+#   * the **website bundle** — compiled API, compiled web app, production
+#     dependencies, START.sh: the host unpacks it and runs `node server.mjs`,
+#     nothing installs or compiles;
+#   * the small **source bundle** for a host that would rather build the repo
+#     itself (`npm ci && npm run build && npm start`).
+#
+# Runs on every tag, and can be dispatched by hand for a release that already
+# exists — published or still a draft — or for a tag that predates this workflow:
 #
 #   gh workflow run "Web bundle" -f tag=v1.3.0
 
@@ -13,15 +20,87 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the bundle to
+        description: Release tag to attach the bundles to
         required: true
 
 permissions:
   contents: write
 
 jobs:
+  website:
+    name: Website zip (ready to run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install the build dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build the API and the web app
+        run: npm run build
+
+      - name: Assemble the ready-to-run website bundle
+        run: npm run website
+
+      - name: Check the result
+        run: |
+          set -euo pipefail
+          ls -l artifacts
+          zip=$(ls artifacts/*-website.zip | head -n 1)
+          if [ ! -s "$zip" ]; then
+            echo "no website bundle was produced" >&2
+            exit 1
+          fi
+          listing=$(unzip -l "$zip")
+          for expected in server.mjs START.sh .env.example node_modules/next/package.json apps/web/.next/BUILD_ID apps/api/dist/main.js; do
+            echo "$listing" | grep -q "$expected" || { echo "the bundle has no $expected" >&2; exit 1; }
+          done
+          echo "bundle: $zip ($(du -h "$zip" | cut -f1))"
+
+      - name: Attach the website bundle to the release
+        if: inputs.tag != '' || github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          repo="${{ github.repository }}"
+          # A draft carries a tag_name but no readable tag ref, and
+          # `releases/tags/<tag>` 404s for it — the list finds both states.
+          id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -z "$id" ]; then
+            echo "::error::no release exists for tag $TAG"
+            exit 1
+          fi
+          echo "attaching to release $TAG (id $id)"
+          for file in artifacts/*-website.zip artifacts/*-website.zip.sha256; do
+            echo "uploading $(basename "$file")"
+            curl -sS --fail-with-body -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"$file" \
+              "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$(basename "$file")"
+            echo
+          done
+
+      - name: Keep the website bundle as a workflow artifact too
+        uses: actions/upload-artifact@v4
+        with:
+          name: taxflow-ai-website
+          path: artifacts/*-website.zip*
+          if-no-files-found: error
+
   bundle:
-    name: Upload bundle
+    name: Source zip
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -42,13 +121,13 @@ jobs:
         run: |
           set -euo pipefail
           ls -l artifacts
-          zip=$(ls artifacts/taxflow-ai-*.zip | head -n 1)
+          zip=$(ls artifacts/taxflow-ai-*.zip | grep -v website | head -n 1)
           if [ ! -s "$zip" ]; then
             echo "no bundle was produced" >&2
             exit 1
           fi
           unzip -l "$zip" | grep -q 'package.json' || { echo "the bundle has no package.json" >&2; exit 1; }
-          unzip -l "$zip" | grep -q 'apps/web/src/app/admin/page.tsx' || echo "note: this tag predates the platform console"
+          unzip -l "$zip" | grep -q 'scripts/website.mjs' || echo "note: this tag predates the website build"
           echo "bundle: $zip"
 
       - name: Attach the bundle to the release
