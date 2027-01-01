@@ -10,10 +10,11 @@
  * The Python AI service is started too when it is available, and skipped
  * (AI_ENABLED=false) when it is not — the platform degrades to the manual path.
  *
- * Environment: PORT, HOST, AI_PORT, AI_ENABLED=false, DATABASE_URL,
- *              JWT_SECRET, JWT_REFRESH_SECRET, SEED_DEMO
+ * Environment: PORT, HOST, API_INTERNAL_PORT, AI_ENABLED=false, DATABASE_URL,
+ *              JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, SEED_DEMO_DATA
  */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -34,6 +35,23 @@ if (!existsSync(apiEntry)) {
 if (!existsSync(path.join(webDir, '.next'))) {
   console.error('✖ apps/web/.next is missing. Run: npm run build');
   process.exit(1);
+}
+
+/**
+ * A host that runs `node server.mjs` with NODE_ENV=production and no secrets
+ * would otherwise die on boot ("JWT_ACCESS_SECRET ... >= 32 chars"). Generating
+ * them makes the first deploy one command, and the warning says what it costs:
+ * the secrets belong to this process, so a restart signs everyone out. Set
+ * JWT_ACCESS_SECRET / JWT_REFRESH_SECRET (START.sh writes them to .env) to keep
+ * sessions across restarts.
+ */
+if (process.env.NODE_ENV === 'production') {
+  const strong = (value) => typeof value === 'string' && value.length >= 32;
+  if (!strong(process.env.JWT_ACCESS_SECRET) || !strong(process.env.JWT_REFRESH_SECRET)) {
+    process.env.JWT_ACCESS_SECRET ||= randomBytes(32).toString('hex');
+    process.env.JWT_REFRESH_SECRET ||= randomBytes(32).toString('hex');
+    log('JWT secrets were not set: generated for this process, so a restart signs everyone out — set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET to keep sessions');
+  }
 }
 
 const children = [];

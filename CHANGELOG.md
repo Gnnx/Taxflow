@@ -10,6 +10,97 @@ GitHub release.
 
 ## [Unreleased]
 
+_The app can now be uploaded and run as a website without building anything_
+
+### Added
+
+- **A ready-to-run website bundle.** `npm run website` produces
+  `artifacts/taxflow-ai-<version>-website.zip`: the compiled API, the compiled web app,
+  the production dependencies, `START.sh` / `START-WINDOWS.cmd`, `.env.example` and a
+  `README-WEBSITE.txt` that explains the whole deployment. A host unpacks it and runs
+  `node server.mjs` — no `npm install`, no build step, no Python. It is attached to every
+  release next to the Windows download (`Web bundle` workflow, on tags and by hand).
+- `docs/DEPLOY.md` gained a **Route 0** for that zip, and `.env.example` in the
+  repository root documents every variable a deployment can set.
+- **`GET /health` on the web app.** Hosts check one URL; this answers `200` with the
+  running version when the API behind it is healthy and `503` when it is not, so a load
+  balancer or a Render health check needs to know nothing about the two processes.
+- `npm run website` also keeps the archive's Unix modes, so `./START.sh` stays executable
+  after `unzip` on a Linux host.
+
+### Fixed
+
+- `server.mjs` no longer dies on a production boot without secrets: it generates
+  `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` for the process and says loudly that a
+  restart will sign everyone out. `START.sh` writes them to `.env` once instead.
+- `infra/docker-compose.yml`, `infra/render.yaml`, `infra/.env.example`, `README.md` and
+  `docs/DEPLOY.md` asked for `JWT_SECRET`, but the API reads `JWT_ACCESS_SECRET` — a
+  production container built from those files refused to start. The names now match the
+  code.
+
+## [1.3.2] - 2027-01-01
+
+_Corporate details can be corrected by the platform administrator_
+
+### Added
+
+- **The platform administrator can correct an organisation's details.** A corporate
+  is registered once, from a form somebody types by hand, and a wrong business number,
+  a misspelled registered name or the wrong municipality then travels into every
+  document and declaration that organisation produces. Each row in the console now has
+  **Edit**, which opens the stored values and lets the administrator fix the registered
+  name, display name, business number (NUI), VAT number and VAT flag, industry,
+  municipality and status.
+
+  Only the fields that actually change are written, and they are recorded in the audit
+  chain with the value they had before — a correction is as visible as the original
+  entry. The kind of organisation (a business never becomes an institution), its
+  members and its data (documents, computations, declarations) are out of reach, and a
+  correction never rewrites documents that were already issued.
+
+  The rules are the registration rules: the NUI is 9 digits and cannot belong to
+  another organisation, a VAT number looks like `K811234567` and requires the VAT flag,
+  an empty VAT number clears it, an empty display name falls back to the registered
+  name, and the municipality must exist. A patch that matches what is stored writes
+  nothing at all.
+
+### Changed
+
+- `PATCH v1/platform/tenants/:id` accepts `legalName`, `vatNumber` and
+  `municipalityId` in addition to the fields it already took, and answers with
+  `{ tenant, changed }` so a caller can tell a real correction from a no-op. The
+  platform list and detail endpoints now carry `municipality_id`, and the detail
+  endpoint carries `vat_number`, so the console can prefill the form from the row.
+
+## [1.3.1] - 2027-01-01
+
+_Password setup for a corporate created by the administrator: the first sign-in asks only for the new password_
+
+### Added
+
+- **`INSTALL.cmd` in the Windows download.** It installs TAXFLOW AI for the current
+  user — copies the app to `%LOCALAPPDATA%\Programs\TAXFLOW AI`, creates a Desktop and a
+  Start-menu shortcut and registers a normal *Apps & features* entry — with no
+  administrator rights. `UNINSTALL.cmd` reverses it and asks before deleting the data
+  folder. The portable route (`TAXFLOW AI.cmd` in the extracted folder) still works
+  unchanged, and the installer never overwrites an existing `data\`.
+
+### Changed
+
+- **A corporate created by the platform administrator asks only for the new password
+  at the first sign-in.** Signing in with the temporary password already proves the
+  owner had it, so the gate does not expect it a second time: a current-password value
+  that an older client still posts on that first change is ignored instead of blocking
+  the owner. Every later password change still has to prove the current credential.
+- The gate now explains a refused password in the reader's language (too weak, same as
+  the temporary one, session expired) instead of passing the API's English message
+  through, and offers **"Not you? Sign in with another account"** so somebody handed
+  the wrong credentials is not trapped on it.
+
+### Fixed
+
+- `README.md` and `docs/WINDOWS.md` claimed "68 API tests"; the suite has 112.
+
 ## [1.3.0] - 2026-12-31
 
 _Platform console: administrators create, list, suspend and audit corporates in the app_
@@ -157,7 +248,9 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.2
+[1.3.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.1
 [1.3.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.0
 [1.2.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.2
 [1.2.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.1

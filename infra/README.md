@@ -12,11 +12,11 @@ Four services, three containers plus PostgreSQL:
 ## Local Compose
 
 ```bash
-cp infra/.env.example infra/.env     # set POSTGRES_PASSWORD, JWT_SECRET, JWT_REFRESH_SECRET
+cp infra/.env.example infra/.env     # set POSTGRES_PASSWORD, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET
 docker compose -f infra/docker-compose.yml up --build
 ```
 
-Then open <http://localhost:3000>. Without `SEED_DEMO=true` the database starts
+Then open <http://localhost:3000>. Without `SEED_DEMO_DATA=true` the database starts
 empty and you create the first tenant through `/login` → register.
 
 ## Production notes
@@ -24,7 +24,7 @@ empty and you create the first tenant through `/login` → register.
 * **TLS terminates in front of `web`.** Only port 3000 should be internet-facing;
   the API and AI ports are internal (`127.0.0.1` only in the sample).
 * **Secrets** belong in a manager (Vault, SSM, Kubernetes Secrets), never in the
-  compose file. Rotating `JWT_SECRET` invalidates every access token at once.
+  compose file. Rotating `JWT_ACCESS_SECRET` invalidates every access token at once.
 * **Database roles**: the API connects with a role that owns its schema; run
   migrations as a separate job rather than on application boot in a cluster.
 * **Backups**: `pg_dump` nightly plus WAL archiving; uploaded documents live on a

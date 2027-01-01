@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
-import { ACCESS_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions } from '@/lib/server';
+import { ACCESS_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions, requestIsSecure } from '@/lib/server';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const secure = requestIsSecure(request);
   const cookie = request.headers.get('cookie') ?? '';
   const token = cookie
     .split(';')
@@ -19,7 +20,7 @@ export async function POST(request: Request) {
   }).catch(() => undefined);
 
   const response = NextResponse.json({ ok: true });
-  response.cookies.set(ACCESS_COOKIE, '', { ...cookieOptions(0), maxAge: 0 });
-  response.cookies.set(REFRESH_COOKIE, '', { ...cookieOptions(0), maxAge: 0 });
+  response.cookies.set(ACCESS_COOKIE, '', { ...cookieOptions(0, secure), maxAge: 0 });
+  response.cookies.set(REFRESH_COOKIE, '', { ...cookieOptions(0, secure), maxAge: 0 });
   return response;
 }

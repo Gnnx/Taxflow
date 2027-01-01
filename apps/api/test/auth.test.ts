@@ -176,6 +176,26 @@ describe('first sign-in of a provisioned account', () => {
     expect(row.rows[0].must_change_password).toBe(false);
   });
 
+  it('ignores a current password that a stale client still sends on the first sign-in', async () => {
+    const { email, password } = await provisionCorporate();
+    const session = await auth.login({ email, password, meta: {} });
+    const ids = { userId: session.user.id, sessionId: (await currentSessionId(db, email))! };
+
+    // The temporary password is not asked for on this screen any more. A build
+    // that still posts the field — or a password manager that fills it — must not
+    // be able to block the owner, and a wrong value must not be treated as an
+    // attempt on the account's credential.
+    await expect(
+      auth.changePassword({ ...ids, currentPassword: 'whatever-was-on-screen', newPassword: 'Kalon-Fjala-789' }),
+    ).resolves.toEqual({ changed: true });
+
+    const row = await db.query<{ must_change_password: boolean }>(
+      'select must_change_password from users where lower(email) = $1',
+      [email],
+    );
+    expect(row.rows[0].must_change_password).toBe(false);
+  });
+
   it('still refuses a weak or unchanged new password on the first sign-in', async () => {
     const { email, password } = await provisionCorporate();
     const session = await auth.login({ email, password, meta: {} });

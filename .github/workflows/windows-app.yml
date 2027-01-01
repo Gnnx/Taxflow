@@ -9,6 +9,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Attach the build to this release tag, even while it is still a draft'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -68,6 +73,37 @@ jobs:
           files: |
             artifacts/taxflow-ai-*-windows-x64.zip
             artifacts/taxflow-ai-*-windows-x64.zip.sha256
+
+      # A draft release has no git tag yet, so it cannot be found by tag name and
+      # softprops/action-gh-release cannot see it. The release id is looked up in
+      # the list instead (drafts are included for a token with push access) and
+      # the file goes to the upload endpoint, which is the only place GitHub
+      # accepts release-asset bytes.
+      - name: Attach the zip to an unpublished release
+        if: inputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          repo="${{ github.repository }}"
+          id=$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n 1)
+          if [ -z "$id" ]; then
+            echo "::error::no release exists for tag $TAG"
+            exit 1
+          fi
+          echo "attaching to release $TAG (id $id)"
+          for file in artifacts/*windows-x64.zip artifacts/*windows-x64.zip.sha256; do
+            echo "uploading $(basename "$file")"
+            curl -sS --fail-with-body -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"$file" \
+              "https://uploads.github.com/repos/$repo/releases/$id/assets?name=$(basename "$file")"
+            echo
+          done
 
       - name: Keep the zip as a workflow artifact too
         uses: actions/upload-artifact@v4

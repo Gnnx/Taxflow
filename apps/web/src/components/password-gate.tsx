@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLocale } from '@/components/locale';
 import { Button, Card, CardHeader, ErrorNote, Notice } from '@/components/ui';
-import { api } from '@/lib/client';
+import { ApiError, api } from '@/lib/client';
 
 /**
  * The first-sign-in gate.
@@ -16,7 +16,8 @@ import { api } from '@/lib/client';
  * been replaced, and the app sends the person here.
  *
  * The temporary password is deliberately not asked for again. Signing in already
- * proved the owner had it, so the only thing this screen needs is the new one.
+ * proved the owner had it, so the only thing this screen needs is the new one —
+ * and the API ignores a current password if a stale client still sends one.
  */
 export function PasswordGate({ email, onDone }: { email: string; onDone?: () => void }) {
   const { locale } = useLocale();
@@ -38,10 +39,41 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
     /\d/.test(newPassword) &&
     repeat === newPassword;
 
+  /**
+   * The API answers with a problem code; this screen is the first thing a new
+   * corporate owner ever sees, so it speaks their language rather than passing an
+   * English server message through to an Albanian session.
+   */
+  const explain = (cause: unknown): string => {
+    if (!(cause instanceof ApiError)) return sq ? 'Fjalëkalimi nuk u ruajt. Provo përsëri.' : 'The password was not saved. Try again.';
+    switch (cause.code) {
+      case 'PASSWORD_WEAK':
+        return sq
+          ? 'Fjalëkalimi është i dobët: të paktën 12 shkronja, me shkronjë dhe numër.'
+          : 'That password is too weak: at least 12 characters, with a letter and a number.';
+      case 'PASSWORD_UNCHANGED':
+        return sq
+          ? 'Zgjidh një fjalëkalim të ndryshëm nga ai i përkohshëm.'
+          : 'Choose a password that differs from the temporary one.';
+      case 'PASSWORD_REQUIRED':
+      case 'PASSWORD_INVALID':
+        return sq
+          ? 'Fjalëkalimi nuk u pranua. Provo përsëri ose hyr sërish.'
+          : 'That password was not accepted. Try again, or sign in again.';
+      case 'USER_NOT_FOUND':
+      case 'UNAUTHENTICATED':
+      case 'SESSION_INVALID':
+        return sq ? 'Sesioni skadoi. Hyr sërish.' : 'The session expired. Sign in again.';
+      default:
+        return cause.message;
+    }
+  };
+
   const submit = async () => {
     setBusy(true);
     setError(null);
     try {
+      // Only the new password: the temporary one was already proved at sign-in.
       await api('/v1/auth/password', {
         method: 'POST',
         body: JSON.stringify({ newPassword }),
@@ -50,10 +82,25 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
       else router.push('/app');
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not set the password');
+      setError(explain(cause));
     } finally {
       setBusy(false);
     }
+  };
+
+  /**
+   * Somebody handed the wrong credentials (or the wrong person was handed this
+   * one). Without a way out the gate would hold them there until they invented a
+   * password for an account that is not theirs.
+   */
+  const switchAccount = async () => {
+    setBusy(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      /* the redirect below is what matters */
+    }
+    window.location.href = '/login';
   };
 
   return (
@@ -68,6 +115,11 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
             {sq
               ? `Llogaria ${email} u krijua nga administratori i platformës dhe fjalëkalimi që të dha është vetëm i përkohshëm. Zgjidh një fjalëkalim tëndin për të vazhduar — deri atëherë asnjë faqe tjetër nuk hapet.`
               : `The account ${email} was created by the platform administrator, so the password you were given is temporary. Choose your own password to continue — until then no other page opens.`}
+          </p>
+          <p className="mt-1 text-2xs">
+            {sq
+              ? 'Fjalëkalimi i përkohshëm nuk kërkohet përsëri: hyrja tashmë vërtetoi se e ke.'
+              : 'The temporary password is not asked for again — signing in already proved you had it.'}
           </p>
         </Notice>
 
@@ -115,12 +167,17 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
           ) : null}
         </div>
 
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-2xs text-muted">
-            {sq
-              ? 'Sesionet e tjera të hapura me fjalëkalimin e vjetër mbyllen.'
-              : 'Any other session opened with the old password is signed out.'}
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="grid gap-1">
+            <p className="text-2xs text-muted">
+              {sq
+                ? 'Sesionet e tjera të hapura me fjalëkalimin e vjetër mbyllen.'
+                : 'Any other session opened with the old password is signed out.'}
+            </p>
+            <button type="button" className="justify-self-start text-2xs underline text-muted" onClick={switchAccount} disabled={busy}>
+              {sq ? 'Nuk je ti? Hyr me llogari tjetër' : 'Not you? Sign in with another account'}
+            </button>
+          </div>
           <Button onClick={submit} disabled={!ready || busy}>
             {busy ? (sq ? 'Duke ruajtur…' : 'Saving…') : sq ? 'Ruaj dhe vazhdo' : 'Save and continue'}
           </Button>

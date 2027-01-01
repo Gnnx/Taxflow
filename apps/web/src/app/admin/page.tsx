@@ -39,8 +39,10 @@ interface Organisation {
   legal_name: string;
   display_name: string | null;
   nui: string | null;
+  vat_number: string | null;
   vat_registered: boolean;
   industry: string | null;
+  municipality_id: string | null;
   status: string;
   created_at: string;
   municipality_name: string | null;
@@ -130,6 +132,17 @@ const ACTIVITY_LABELS: Record<string, { sq: string; en: string }> = {
   'organisation.deleted': { sq: 'Korporata u fshi', en: 'Corporate deleted' },
 };
 
+const emptyEdit = {
+  legalName: '',
+  displayName: '',
+  nui: '',
+  vatRegistered: false,
+  vatNumber: '',
+  industry: '',
+  municipalityId: '',
+  status: 'ACTIVE',
+};
+
 const emptyForm = {
   type: 'BUSINESS',
   legalName: '',
@@ -177,6 +190,9 @@ export default function PlatformPage() {
   const [confirmName, setConfirmName] = useState('');
   const [reason, setReason] = useState('');
   const [deleted, setDeleted] = useState<DeletionResult | null>(null);
+  const [editing, setEditing] = useState<Organisation | null>(null);
+  const [editForm, setEditForm] = useState({ ...emptyEdit });
+  const [saved, setSaved] = useState<string | null>(null);
 
   const set = (field: keyof typeof emptyForm) => (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setForm((current) => ({
@@ -239,6 +255,68 @@ export default function PlatformPage() {
       setBusy(null);
     }
   };
+
+  /**
+   * Corrections. The form starts from what is stored, not from what the row
+   * prints, so an accidental edit of an untouched field is not possible and the
+   * server can tell what actually moved (it audits only the fields that change).
+   */
+  const openEdit = (organisation: Organisation) => {
+    setEditing(organisation);
+    setError(null);
+    setSaved(null);
+    setEditForm({
+      legalName: organisation.legal_name,
+      displayName: organisation.display_name ?? '',
+      nui: organisation.nui ?? '',
+      vatRegistered: Boolean(organisation.vat_registered),
+      vatNumber: organisation.vat_number ?? '',
+      industry: organisation.industry ?? '',
+      municipalityId: organisation.municipality_id ?? '',
+      status: organisation.status,
+    });
+  };
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    setBusy(editing.id);
+    setError(null);
+    try {
+      await api(`/v1/platform/tenants/${editing.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          legalName: editForm.legalName,
+          displayName: editForm.displayName,
+          nui: editForm.nui,
+          vatRegistered: editForm.vatRegistered,
+          vatNumber: editForm.vatNumber,
+          industry: editForm.industry,
+          municipalityId: editForm.municipalityId,
+          status: editForm.status,
+        }),
+      });
+      setSaved(editForm.legalName);
+      setEditing(null);
+      organisations.reload();
+      overview.reload();
+      activity.reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Update failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const setEdit =
+    (field: keyof typeof emptyEdit) =>
+    (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setEditForm((current) => ({
+        ...current,
+        [field]:
+          event.target instanceof HTMLInputElement && event.target.type === 'checkbox'
+            ? event.target.checked
+            : event.target.value,
+      }));
 
   /**
    * Deletion always starts with the server's own description of what would be
@@ -304,6 +382,22 @@ export default function PlatformPage() {
       />
 
       {error ? <ErrorNote message={error} /> : null}
+
+      {saved ? (
+        <div className="mb-4">
+          <Notice tone="info">
+            <p className="font-semibold">{sq ? 'Të dhënat u përditësuan' : 'Details updated'}</p>
+            <p className="mt-1 text-xs">
+              {sq
+                ? `${saved} u ruajt. Ndryshimet janë shënuar në zinxhirin e auditimit me vlerat e vjetra dhe të reja; dokumentet dhe deklaratat e mëparshme nuk rishkruhen.`
+                : `${saved} was saved. The changes are recorded in the audit chain with the old and new values; documents and declarations already made are not rewritten.`}
+            </p>
+            <button className="mt-2 text-2xs underline" onClick={() => setSaved(null)}>
+              {sq ? 'Mbyll' : 'Dismiss'}
+            </button>
+          </Notice>
+        </div>
+      ) : null}
 
       {created ? (
         <div className="mb-4">
@@ -466,6 +560,15 @@ export default function PlatformPage() {
                     </td>
                     <td className="text-right">
                       <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="secondary"
+                          className="text-2xs"
+                          disabled={busy !== null}
+                          onClick={() => openEdit(organisation)}
+                          title={sq ? 'Ndrysho të dhënat' : 'Edit the details'}
+                        >
+                          {sq ? 'Ndrysho' : 'Edit'}
+                        </Button>
                         {organisation.status === 'SUSPENDED' ? (
                           <Button
                             variant="secondary"
@@ -550,6 +653,11 @@ export default function PlatformPage() {
             </li>
             <li>
               {sq
+                ? 'Të dhënat e korporatës mund të korrigjohen: emri i regjistruar, NUI, numri i TVSH-së, komuna, sektori dhe emri i shfaqur. Çdo fushë që ndryshon shënohet në auditim me vlerën e vjetër dhe të re; ajo që nuk ndryshon nuk shkruhet.'
+                : 'The organisation details can be corrected: registered name, NUI, VAT number, municipality, industry and display name. Every field that moves is audited with its old and new value; fields that do not change are not written.'}
+            </li>
+            <li>
+              {sq
                 ? 'Pezullimi bllokon çdo veprim të mëtejshëm në atë korporatë; të dhënat mbeten të paprekura.'
                 : 'Suspending blocks further activity in that corporate; the data stays untouched.'}
             </li>
@@ -572,6 +680,111 @@ export default function PlatformPage() {
         </Card>
       </div>
 
+      <Modal
+        open={editing !== null}
+        title={sq ? 'Ndrysho të dhënat e korporatës' : 'Edit the corporate details'}
+        onClose={() => { if (busy === null) setEditing(null); }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditing(null)} disabled={busy !== null}>
+              {sq ? 'Anulo' : 'Cancel'}
+            </Button>
+            <Button
+              onClick={saveEdit}
+              disabled={busy !== null || editForm.legalName.trim().length < 2}
+            >
+              {busy !== null ? (sq ? 'Duke ruajtur…' : 'Saving…') : sq ? 'Ruaj ndryshimet' : 'Save changes'}
+            </Button>
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <p className="text-xs text-muted">
+            {sq
+              ? `Po ndryshon të dhënat e ${editing?.legal_name ?? ''}. Vetëm fushat që ndryshojnë shkojnë në auditim — me vlerën e vjetër dhe të re.`
+              : `You are editing ${editing?.legal_name ?? ''}. Only the fields that change go to the audit chain — with their old and new value.`}
+          </p>
+
+          <div className="grid gap-1">
+            <label className="label" htmlFor="edit-name">{sq ? 'Emri i regjistruar' : 'Registered name'}</label>
+            <input id="edit-name" className="input" value={editForm.legalName} onChange={setEdit('legalName')} />
+          </div>
+
+          <div className="grid gap-1">
+            <label className="label" htmlFor="edit-display">{sq ? 'Emri i shfaqur' : 'Display name'}</label>
+            <input
+              id="edit-display"
+              className="input"
+              value={editForm.displayName}
+              onChange={setEdit('displayName')}
+              placeholder={sq ? 'Lëre bosh për emrin e regjistruar' : 'Leave empty to use the registered name'}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1">
+              <label className="label" htmlFor="edit-nui">{sq ? 'Numri i biznesit (NUI)' : 'Business number (NUI)'}</label>
+              <input id="edit-nui" className="input" inputMode="numeric" value={editForm.nui} onChange={setEdit('nui')} />
+              <p className="text-2xs text-muted">{sq ? '9 shifra' : '9 digits'}</p>
+            </div>
+            <div className="grid gap-1">
+              <label className="label" htmlFor="edit-industry">{sq ? 'Sektori' : 'Industry'}</label>
+              <input id="edit-industry" className="input" value={editForm.industry} onChange={setEdit('industry')} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1">
+              <label className="label" htmlFor="edit-municipality">{sq ? 'Komuna' : 'Municipality'}</label>
+              <select id="edit-municipality" className="input" value={editForm.municipalityId} onChange={setEdit('municipalityId')}>
+                <option value="">{sq ? '— pa komunë —' : '— none —'}</option>
+                {(municipalities.data?.items ?? []).map((municipality) => (
+                  <option key={municipality.id} value={municipality.id}>
+                    {sq ? municipality.name_sq : municipality.name_en}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid gap-1">
+              <label className="label" htmlFor="edit-vat-registered">
+                <span className="flex items-center gap-2">
+                  <input
+                    id="edit-vat-registered"
+                    type="checkbox"
+                    checked={editForm.vatRegistered}
+                    onChange={setEdit('vatRegistered')}
+                  />
+                  {sq ? 'I regjistruar për TVSH' : 'VAT registered'}
+                </span>
+              </label>
+              <input
+                className="input"
+                disabled={!editForm.vatRegistered}
+                value={editForm.vatNumber}
+                onChange={setEdit('vatNumber')}
+                placeholder="K811234567"
+                aria-label={sq ? 'Numri i TVSH-së' : 'VAT number'}
+              />
+              <p className="text-2xs text-muted">{sq ? 'Shkronjë + 8 shifra' : 'A letter + 8 digits'}</p>
+            </div>
+          </div>
+
+          <div className="grid gap-1">
+            <label className="label" htmlFor="edit-status">{sq ? 'Statusi' : 'Status'}</label>
+            <select id="edit-status" className="input" value={editForm.status} onChange={setEdit('status')}>
+              <option value="ACTIVE">{sq ? 'Aktive' : 'Active'}</option>
+              <option value="SUSPENDED">{sq ? 'Pezulluar' : 'Suspended'}</option>
+              <option value="CLOSED">{sq ? 'Mbyllur' : 'Closed'}</option>
+            </select>
+          </div>
+
+          <p className="text-2xs text-muted">
+            {sq
+              ? 'Lloji i korporatës dhe të dhënat e saj (faturat, dokumentet, llogaritjet) nuk ndryshohen këtu. Korrigjimi nuk i rishkruan dokumentet e mëparshme — ndryshimi shihet në auditim.'
+              : 'The kind of organisation and its data (invoices, documents, computations) are not changed here. A correction does not rewrite earlier documents — it shows up in the audit chain.'}
+          </p>
+        </div>
+      </Modal>
       <Modal
         open={open}
         title={sq ? 'Regjistro korporatë të re' : 'Register a new corporate'}

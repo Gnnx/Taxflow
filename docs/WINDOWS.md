@@ -1,16 +1,22 @@
 # Running TAXFLOW AI on Windows
 
-## Option A — the app, with nothing to install (recommended)
+## Option A — the app, with nothing else to install (recommended)
 
 1. Open <https://github.com/Gnnx/Taxflow/releases/latest> and download
    **`taxflow-ai-<version>-windows-x64.zip`** (~105 MB — it carries its own Node runtime).
 2. Right-click the ZIP → **Extract All**. Extract it somewhere you can write to:
    Desktop, Documents, `C:\TAXFLOW`. Not `C:\Program Files`.
-3. Double-click **`TAXFLOW AI.cmd`**. The window that opens is the app's log; your browser
-   opens by itself at <http://localhost:3000> in about 20 seconds (longer the very first
-   time, while the demo database is created).
-4. Optional, once: **`ADD DESKTOP SHORTCUT.cmd`** puts a *TAXFLOW AI* icon on the Desktop
-   and in the Start menu, so you never touch a command prompt again.
+3. **Install it (recommended):** double-click **`INSTALL.cmd`**. It copies the app to
+   `%LOCALAPPDATA%\Programs\TAXFLOW AI`, creates a Desktop and a Start-menu shortcut and
+   registers a normal *Apps & features* entry — per user, no administrator rights. After
+   that, start it like any other program: Windows key → type `TAXFLOW AI` → Enter.
+   Remove it from *Settings → Apps → Installed apps*, or with `UNINSTALL.cmd` in the
+   installed folder (it asks before deleting your data).
+4. **Or run it where it is:** double-click **`TAXFLOW AI.cmd`**. The window that opens is
+   the app's log; your browser opens by itself at <http://localhost:3000> in about 20
+   seconds (longer the very first time, while the demo database is created).
+   **`ADD DESKTOP SHORTCUT.cmd`** then puts an icon on the Desktop and in the Start menu
+   that starts this folder directly.
 
 Sign in with `besnik.gashi@example.com` / `Taxflow!2026` (the other five demo logins are
 listed in `README-FIRST.txt` inside the folder).
@@ -19,7 +25,9 @@ listed in `README-FIRST.txt` inside the folder).
 | --- | --- |
 | `TAXFLOW AI.cmd` | starts everything, opens the browser |
 | `TAXFLOW AI (no window).vbs` | same, without the black window; stop it with `STOP TAXFLOW AI.cmd` |
-| `ADD DESKTOP SHORTCUT.cmd` | Desktop + Start-menu icon |
+| `INSTALL.cmd` | installs for the current user: shortcuts + *Apps & features* entry |
+| `UNINSTALL.cmd` | removes it again; asks before deleting `data\` |
+| `ADD DESKTOP SHORTCUT.cmd` | Desktop + Start-menu icon for the folder you are in |
 | `STOP TAXFLOW AI.cmd` | stops the no-window variant |
 | `data\` | your database, uploaded documents, log and generated keys |
 | `runtime\node.exe` | the Node runtime — this is why nothing needs installing |
@@ -101,7 +109,7 @@ npm run dev            # everything, with hot reload
 npm run dev:api        # only the API (compiles, then runs on :4000)
 npm run dev:web        # only the web app on :3000
 npm run dev:ai         # only the AI service on :8000
-npm test               # 68 API tests
+npm test               # 117 API tests
 npm run reset:demo     # wipe the demo database (stop the API first)
 npm run build          # production build of API + web
 npm start              # run the production build on one port (:3000)

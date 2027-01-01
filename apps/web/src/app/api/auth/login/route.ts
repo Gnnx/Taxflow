@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
-import { ACCESS_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions } from '@/lib/server';
+import { ACCESS_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions, requestIsSecure } from '@/lib/server';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const secure = requestIsSecure(request);
   let body: { email?: string; password?: string; totp?: string };
   try {
     body = (await request.json()) as typeof body;
@@ -53,8 +54,8 @@ export async function POST(request: Request) {
     activeTenantId: tokens.activeTenantId,
   });
 
-  result.cookies.set(ACCESS_COOKIE, tokens.accessToken, cookieOptions(Math.max(60, tokens.expiresIn || 900)));
-  result.cookies.set(REFRESH_COOKIE, tokens.refreshToken, cookieOptions(60 * 60 * 24 * 7));
-  if (tokens.user?.locale) result.cookies.set('tf_locale', tokens.user.locale, cookieOptions(60 * 60 * 24 * 365));
+  result.cookies.set(ACCESS_COOKIE, tokens.accessToken, cookieOptions(Math.max(60, tokens.expiresIn || 900), secure));
+  result.cookies.set(REFRESH_COOKIE, tokens.refreshToken, cookieOptions(60 * 60 * 24 * 7, secure));
+  if (tokens.user?.locale) result.cookies.set('tf_locale', tokens.user.locale, cookieOptions(60 * 60 * 24 * 365, secure));
   return result;
 }

@@ -1,0 +1,49 @@
+# One-service deployment: the whole application (web app + API + embedded
+# database) on one public https URL.
+#
+#   render.com -> New -> Blueprint -> pick this repository -> Apply
+#
+# `node server.mjs` serves the web app and starts the API as a child process on
+# a private port, so there is one service to watch, one URL to open and no CORS
+# or second host to configure. The demo dataset seeds itself into
+# apps/api/.data on the first boot of an empty database.
+#
+# The free plan has 512 MB of RAM and an ephemeral filesystem. Next.js + the API
+# + PGlite in one process is comfortable on the Starter instance type (2 GB) and
+# tight on free; if the service restarts on its own, that is why. A restart or a
+# deploy re-seeds the demo accounts (admin@taxflow.example / Taxflow!2026) —
+# log in with them and the app is usable again. To keep data across restarts,
+# move to a paid instance type, add a disk mounted at /data and set
+# PGLITE_DATA_DIR=/data/pgdata plus STORAGE_DIR=/data/documents.
+#
+# The full multi-service layout (separate API, web and AI containers on managed
+# PostgreSQL) lives in infra/render.yaml; this file is the short path.
+services:
+  - type: web
+    name: taxflow
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: arena/e005c6c4-taxflow
+    # NODE_ENV=production below is what Render hands the build as well, and npm
+    # reads it as --omit=dev: without --include=dev the build dies on
+    # `tsc: not found`, because typescript is a devDependency of the workspaces.
+    # The heap flag is for next build; the running process is unconstrained.
+    buildCommand: npm ci --include=dev && NODE_OPTIONS=--max-old-space-size=1536 npm run build
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # The Python assistant is not part of this deployment.
+      - key: AI_ENABLED
+        value: false
+      # Seeds the demo accounts into an empty database; set to false for real use.
+      - key: SEED_DEMO_DATA
+        value: true
+      # Render generates these once and keeps them, so sessions survive a restart.
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true

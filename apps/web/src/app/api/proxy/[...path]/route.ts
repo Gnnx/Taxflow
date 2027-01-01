@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ACCESS_COOKIE, LOCALE_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions } from '@/lib/server';
+import { ACCESS_COOKIE, LOCALE_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions, requestIsSecure } from '@/lib/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -86,8 +86,8 @@ async function forward(request: Request, context: RouteContext): Promise<Respons
   });
 
   if (rotated) {
-    out.cookies.set(ACCESS_COOKIE, rotated.accessToken, cookieOptions(Math.max(60, rotated.expiresIn || 900)));
-    out.cookies.set(REFRESH_COOKIE, rotated.refreshToken, cookieOptions(60 * 60 * 24 * 7));
+    out.cookies.set(ACCESS_COOKIE, rotated.accessToken, cookieOptions(Math.max(60, rotated.expiresIn || 900), requestIsSecure(request)));
+    out.cookies.set(REFRESH_COOKIE, rotated.refreshToken, cookieOptions(60 * 60 * 24 * 7, requestIsSecure(request)));
   }
 
   return out;

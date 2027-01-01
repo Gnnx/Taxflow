@@ -66,10 +66,11 @@ then `npm install && npm run dev`.
 Other commands:
 
 ```bash
-npm test               # 68 API tests
+npm test               # 117 API tests
 npm run build          # production build of the API and the web app
 npm start              # serve the production build on one port (server.mjs)
-npm run bundle         # zip for uploading to a host -> artifacts/
+npm run website        # ready-to-run zip for a web host -> artifacts/
+npm run bundle         # source zip, the host builds it -> artifacts/
 npm run reset:demo     # wipe and re-seed the demo dataset
 ```
 
@@ -95,9 +96,15 @@ No external API keys are required: the AI service ships with a deterministic loc
 Build the upload package and hand it to any host with **Node 20+**:
 
 ```bash
-npm run bundle                  # artifacts/taxflow-ai-<version>.zip
-npm run bundle -- --with-build   # adds the compiled API and web app
+npm run website                 # artifacts/taxflow-ai-<version>-website.zip — ready to run
+npm run bundle                  # artifacts/taxflow-ai-<version>.zip — the host builds it
+npm run bundle -- --with-build   # source + compiled API and web app
 ```
+
+`npm run website` is the one for a host that should not build anything: compiled API,
+compiled web app, production dependencies, `START.sh` inside. Unpack it, set the start
+command to `node server.mjs` (or run `./START.sh`), attach a persistent disk — done. It is
+attached to every release as `taxflow-ai-<version>-website.zip`, next to the Windows app.
 
 On the host: unpack, `npm install`, `npm run build`, `npm start` — `server.mjs` starts the
 API on a private port and serves the web app on `$PORT`, so there is one public URL and one
@@ -106,13 +113,13 @@ process. The full matrix of options:
 | You have | Use |
 | --- | --- |
 | Render | `infra/render.yaml` blueprint — PostgreSQL, API, AI and web in one go |
-| Railway / Fly / any Node host taking a zip | the bundle + `npm start` |
+| Railway / Fly / any Node host taking a zip | the **website** bundle + `node server.mjs` |
 | A VPS | `infra/docker-compose.yml`, 4 services behind a TLS proxy |
 | cPanel / Plesk with a Node.js runner | the `--with-build` bundle, startup file `server.mjs` |
 | Static-only hosting | not possible — the app has a server |
 
 Two honest constraints: the embedded PGlite database needs a persistent disk and a single
-writer (use `DATABASE_URL` with PostgreSQL on a PaaS), and set `JWT_SECRET` /
+writer (use `DATABASE_URL` with PostgreSQL on a PaaS), and set `JWT_ACCESS_SECRET` /
 `JWT_REFRESH_SECRET` or every restart signs everyone out. [`docs/DEPLOY.md`](docs/DEPLOY.md)
 has the environment table, the cPanel notes and the failure modes.
 
@@ -218,6 +225,13 @@ what it gets instead of a workspace. From there an administrator:
   the API serves nothing else until they do;
 * **sees every organisation** with its owner, member count, document count and
   outstanding tax, filtered by name, NUI, owner email or status;
+* **corrects an organisation's details** — **Edit** on any row opens the stored
+  values and lets the administrator fix a wrong registered name, NUI, VAT number
+  or flag, municipality, industry or the display name. Only the fields that change
+  are written, each recorded in the audit chain with the value it had before; the
+  kind of organisation, its members and its data (documents, computations,
+  declarations) are out of reach, and a correction never rewrites documents that
+  were already issued;
 * **suspends or reactivates** an organisation — a suspended organisation keeps
   every row it owns but can no longer sign in or call the API (`TENANT_SUSPENDED`);
 * **deletes a corporate completely** — the confirmation screen lists exactly what
