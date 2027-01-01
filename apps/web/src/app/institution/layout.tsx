@@ -18,6 +18,7 @@ export default async function InstitutionLayout({ children }: { children: React.
       </div>
     );
   }
+  if (me.data.mustChangePassword) redirect('/set-password');
   const notifications = await apiServer<{ items: Notification[] }>('/v1/notifications');
   return (
     <AppShell principal={me.data} notifications={notifications.data?.items ?? []} initialLocale={me.data.user.locale ?? locale}>

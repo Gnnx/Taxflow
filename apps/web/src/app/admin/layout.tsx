@@ -26,6 +26,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   }
 
   if (!me.data.permissions.includes('platform:admin')) redirect('/app');
+  if (me.data.mustChangePassword) redirect('/set-password');
 
   const notifications = await apiServer<{ items: Notification[] }>('/v1/notifications');
   return (

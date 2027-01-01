@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, Post, Req } from '@nestjs/common';
 import { AuthService } from './auth.service';
-import { Public } from '../rbac/request-context';
+import { AllowPendingPassword, Public } from '../rbac/request-context';
 import { AuthenticatedRequest, CurrentPrincipal, Principal } from '../rbac/request-context';
 import { AppError } from '../common/errors';
 import { MFA_REQUIRED_ROLES } from '../rbac/permissions';
@@ -56,12 +56,14 @@ export class AuthController {
     return this.auth.refresh(String(body.refreshToken), meta(req));
   }
 
+  @AllowPendingPassword()
   @Post('logout')
   async logout(@CurrentPrincipal() principal: Principal, @Req() req: AuthenticatedRequest) {
     await this.auth.logout(principal.sessionId, principal.userId, meta(req));
     return { ok: true };
   }
 
+  @AllowPendingPassword()
   @Get('me')
   async me(@CurrentPrincipal() principal: Principal, @Headers('x-tenant-id') _tenant: string) {
     const memberships = await this.auth.membershipsFor(principal.userId);
@@ -86,8 +88,27 @@ export class AuthController {
         type: m.tenant_type,
         name: m.tenant_name,
       })),
+      mustChangePassword: principal.mustChangePassword,
       mfaEnrolmentRecommended: MFA_REQUIRED_ROLES.includes(principal.role),
     };
+  }
+
+  /**
+   * Set a new password. This is the one action a freshly provisioned account may
+   * perform besides signing out, which is why the gate lets it through.
+   */
+  @AllowPendingPassword()
+  @Post('password')
+  async changePassword(@CurrentPrincipal() principal: Principal, @Body() body: Record<string, unknown>, @Req() req: AuthenticatedRequest) {
+    return this.auth.changePassword(
+      {
+        userId: principal.userId,
+        sessionId: principal.sessionId,
+        currentPassword: String(body.currentPassword ?? ''),
+        newPassword: String(body.newPassword ?? ''),
+      },
+      meta(req),
+    );
   }
 
   @Post('mfa/enrol')

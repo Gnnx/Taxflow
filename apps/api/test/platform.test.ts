@@ -32,6 +32,7 @@ describe('platform administration', () => {
     role: 'PLATFORM_ADMIN',
     permissions: ['platform:admin'],
     locale: 'sq',
+    mustChangePassword: false,
     isImpersonation: false,
     ip: '127.0.0.1',
     userAgent: 'test',
@@ -104,8 +105,17 @@ describe('platform administration', () => {
     expect(result.tenant.type).toBe('BUSINESS');
     expect(result.owner.role).toBe('BUSINESS_OWNER');
     expect(result.owner.linkedExistingAccount).toBe(false);
-    // The password was supplied, so nothing is generated and nothing is echoed.
+    // The password was supplied, so nothing is generated and nothing is echoed —
+    // but it is still a credential somebody else chose, so the owner must replace
+    // it at first sign-in.
     expect(result.owner.temporaryPassword).toBeUndefined();
+    expect(result.owner.mustChangePassword).toBe(true);
+
+    const owner = await db.query<{ must_change_password: boolean }>(
+      'select must_change_password from users where lower(email) = $1',
+      ['arta@arta-retail.example'],
+    );
+    expect(owner.rows[0].must_change_password).toBe(true);
 
     const membership = await db.query<{ role: string; email: string }>(
       `select m.role, u.email from memberships m join users u on u.id = m.user_id where m.tenant_id = $1`,
@@ -155,6 +165,8 @@ describe('platform administration', () => {
 
     expect(second.owner.linkedExistingAccount).toBe(true);
     expect(second.owner.temporaryPassword).toBeUndefined();
+    // An existing account keeps the password its owner already chose.
+    expect(second.owner.mustChangePassword).toBe(false);
 
     const memberships = await db.query(
       `select count(*) as count from memberships m join users u on u.id = m.user_id

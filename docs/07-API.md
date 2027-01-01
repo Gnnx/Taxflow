@@ -29,6 +29,7 @@
 | POST | `/v1/auth/login` | Password (+ `totp` when MFA enabled) |
 | POST | `/v1/auth/refresh` | Rotating refresh, reuse detection |
 | POST | `/v1/auth/logout` | Revokes session family |
+| POST | `/v1/auth/password` | Change your own password (`currentPassword`, `newPassword`); clears the first-sign-in flag and revokes the other sessions |
 | POST | `/v1/auth/mfa/enrol` · `/verify` | TOTP enrolment |
 | GET | `/v1/auth/me` | Principal, memberships, resolved permissions |
 

@@ -8,6 +8,7 @@ import { LocaleProvider, useLocale } from './locale';
 import { dictionaries, type Locale, type Dictionary } from '@/lib/dict';
 import type { Principal, Notification } from '@/lib/types';
 import { APP_VERSION } from '@/lib/version';
+import { PasswordGate } from './password-gate';
 
 interface NavItem {
   href: string;
@@ -126,6 +127,18 @@ export function AppShell({
     await fetch('/api/auth/logout', { method: 'POST' });
     router.push('/login');
   };
+
+  // Last line of defence: the layouts already redirect here, but the shell will
+  // not render a single workspace screen while the password is still pending.
+  if (principal.mustChangePassword) {
+    return (
+      <LocaleProvider locale={locale} setLocale={setLocale}>
+        <div className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-16">
+          <PasswordGate email={principal.user.email} />
+        </div>
+      </LocaleProvider>
+    );
+  }
 
   const visible = NAV.filter((item) => !item.permission || principal.permissions.includes(item.permission));
   const isInstitution = Boolean(principal.institutionId);
