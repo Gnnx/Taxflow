@@ -90,6 +90,7 @@ Permissions are `resource:action` strings, checked with `can(principal, permissi
 | document:read | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | | | | |
 | document:upload | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | | | | | | |
 | document:approve | ✅ | ✅ | | ✅ | ✅ | | | | | | | |
+| document:delete | ✅ | ✅ | ✅ | ✅ | ✅ | | | | | | | |
 | ledger:read | ✅ | ✅ | ✅ | ✅ | ✅ | | | ✅ | | | | |
 | tax:compute | ✅ | ✅ | ✅ | ✅ | ✅ | | | | | | | |
 | declaration:prepare | ✅ | ✅ | | ✅ | ✅ | | | | | | | |

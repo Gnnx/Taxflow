@@ -5,6 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useLocale } from '@/components/locale';
 import { Badge, Button, Card, CardHeader, Confidence, ErrorNote, KeyValue, Modal, Notice, SeverityBadge, Skeleton, StatusBadge } from '@/components/ui';
+import { DeleteDocumentButton } from '@/components/delete-document';
 import { ApiError, api, useAsync } from '@/lib/client';
 import { formatDate, formatMoney } from '@/lib/format';
 import type { DocumentDetail } from '@/lib/types';
@@ -111,6 +112,15 @@ export default function DocumentReviewPage() {
           <Button variant="danger" onClick={() => setRejectOpen(true)} disabled={busy !== null}>
             {dict.reject}
           </Button>
+          {doc ? (
+            <DeleteDocumentButton
+              id={id}
+              filename={doc.filename}
+              status={doc.status}
+              className="text-sm"
+              onDeleted={() => router.push('/app/invoices')}
+            />
+          ) : null}
           <Button onClick={() => act('approve')} disabled={busy !== null || doc?.status === 'APPROVED' || blocking.length > 0}>
             {busy === 'approve' ? dict.loading : dict.approve}
           </Button>

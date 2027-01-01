@@ -72,6 +72,21 @@ export class StorageService {
     return { removedFiles: counted.files, removedBytes: counted.bytes };
   }
 
+  /**
+   * Remove one stored object. Used when a document is deleted: the row and its
+   * extraction go in the same transaction, and the file must not be left behind.
+   * A missing file is not an error — the row is what the user sees.
+   */
+  async remove(key: string): Promise<boolean> {
+    try {
+      await rm(this.resolvePath(key), { force: true });
+      return true;
+    } catch (error) {
+      this.logger.warn(`Could not remove stored object ${key}: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
   async read(key: string): Promise<Buffer> {
     try {
       return await readFile(this.resolvePath(key));

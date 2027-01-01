@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/locale';
 import { Badge, Card, CardHeader, Confidence, EmptyState, ErrorNote, Notice, PageHeader, Skeleton, StatusBadge, Table } from '@/components/ui';
+import { DeleteDocumentButton } from '@/components/delete-document';
 import { api, useAsync } from '@/lib/client';
 import { formatDate, formatMoney } from '@/lib/format';
 import type { DocumentSummary, List } from '@/lib/types';
@@ -151,9 +152,20 @@ export default function InvoicesPage() {
                   <StatusBadge status={item.status} />
                 </td>
                 <td className="text-right">
-                  <Link href={`/app/invoices/${item.id}`} className="text-xs font-medium text-brand hover:underline">
-                    {dict.review}
-                  </Link>
+                  <div className="flex items-center justify-end gap-2">
+                    <Link href={`/app/invoices/${item.id}`} className="text-xs font-medium text-brand hover:underline">
+                      {dict.review}
+                    </Link>
+                    <DeleteDocumentButton
+                      id={item.id}
+                      filename={item.filename}
+                      status={item.status}
+                      onDeleted={() => {
+                        documents.reload();
+                        stats.reload();
+                      }}
+                    />
+                  </div>
                 </td>
               </tr>
             ))}
