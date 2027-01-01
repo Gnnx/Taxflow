@@ -84,16 +84,71 @@ export class ReportsService {
     });
   }
 
-  catalog() {
+  catalog(locale: string = 'en') {
+    const sq = locale === 'sq';
     return [
-      { code: 'vat_summary', title: 'VAT summary for the period', description: 'Output VAT, deductible input VAT, blocked VAT and the net position with the derivation.', format: ['json', 'csv'] },
-      { code: 'profit_and_loss', title: 'Profit and loss summary', description: 'Revenue and expenses by account with deductible and non-deductible split.', format: ['json', 'csv'] },
-      { code: 'obligations_aging', title: 'Obligations and ageing', description: 'Open, partially paid and overdue obligations with days past due.', format: ['json', 'csv'] },
-      { code: 'payroll_summary', title: 'Payroll summary', description: 'Gross, contributions, withheld tax and net per employee for a payroll run.', format: ['json', 'csv'] },
-      { code: 'property_tax', title: 'Property tax report', description: 'Assessed, computed and paid amounts per property with variances.', format: ['json', 'csv'] },
-      { code: 'risk_register', title: 'Risk register', description: 'Open and resolved possible inconsistencies with rationale.', format: ['json', 'csv'] },
-      { code: 'tax_position', title: 'Tax position statement', description: 'Year-to-date position across all tax types.', format: ['json', 'csv'] },
-      { code: 'audit_trail', title: 'Audit trail extract', description: 'Chronological audit records for the organisation (requires audit permission).', format: ['json', 'csv'] },
+      {
+        code: 'vat_summary',
+        title: sq ? 'Përmbledhje e TVSH-së për periudhën' : 'VAT summary for the period',
+        description: sq
+          ? 'TVSH e dalë, TVSH e zbritshme, TVSH e pazbritshme dhe pozicioni neto me llogaritjen hap pas hapi.'
+          : 'Output VAT, deductible input VAT, blocked VAT and the net position with the derivation.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'profit_and_loss',
+        title: sq ? 'Përmbledhje e fitimit dhe humbjes' : 'Profit and loss summary',
+        description: sq
+          ? 'Të ardhurat dhe shpenzimet sipas llogarisë, të ndara në të zbritshme dhe të pazbritshme.'
+          : 'Revenue and expenses by account with deductible and non-deductible split.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'obligations_aging',
+        title: sq ? 'Detyrimet dhe vjetërsia' : 'Obligations and ageing',
+        description: sq
+          ? 'Detyrime të hapura, pjesërisht të paguara dhe të vonuara, me ditët e vonesës.'
+          : 'Open, partially paid and overdue obligations with days past due.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'payroll_summary',
+        title: sq ? 'Përmbledhje e pagave' : 'Payroll summary',
+        description: sq
+          ? 'Bruto, kontribute, tatim i mbajtur dhe neto për çdo të punësuar në një listë pagese.'
+          : 'Gross, contributions, withheld tax and net per employee for a payroll run.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'property_tax',
+        title: sq ? 'Raporti i tatimit në pronë' : 'Property tax report',
+        description: sq
+          ? 'Shumat e vlerësuara, të llogaritura dhe të paguara për çdo pronë, me diferencat.'
+          : 'Assessed, computed and paid amounts per property with variances.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'risk_register',
+        title: sq ? 'Regjistri i rrezikut' : 'Risk register',
+        description: sq
+          ? 'Mospërputhjet e hapura dhe të zgjidhura, me arsyen e vendimit.'
+          : 'Open and resolved possible inconsistencies with rationale.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'tax_position',
+        title: sq ? 'Pasqyra e pozicionit tatimor' : 'Tax position statement',
+        description: sq ? 'Pozicioni nga fillimi i vitit për të gjitha llojet e tatimeve.' : 'Year-to-date position across all tax types.',
+        format: ['json', 'csv'],
+      },
+      {
+        code: 'audit_trail',
+        title: sq ? 'Nxjerrje e gjurmës së auditimit' : 'Audit trail extract',
+        description: sq
+          ? 'Regjistrime auditimi në rend kronologjik për organizatën (kërkon leje auditimi).'
+          : 'Chronological audit records for the organisation (requires audit permission).',
+        format: ['json', 'csv'],
+      },
     ];
   }
 

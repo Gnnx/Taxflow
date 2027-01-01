@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { PeriodsService } from '../core/periods.service';
 import { RulesService } from '../rules/rules.service';
 import { ObligationsService } from '../payments/obligations.service';
+import { LocalizableResult, localizeTaxResult } from './tax.localize';
 import { AppError } from '../common/errors';
 import { round2, toAmount, toRate } from '../common/money';
 import { Principal } from '../rbac/request-context';
@@ -63,7 +64,7 @@ export class TaxService {
       }));
 
     const result = computeVat(pack, { periodStart: input.periodStart, periodEnd: input.periodEnd, sales, purchases });
-    return this.persist(principal, result, input.periodStart, input.periodEnd);
+    return this.localizeResponse(await this.persist(principal, result, input.periodStart, input.periodEnd), principal.locale);
   }
 
   /* ------------------------------------------------------------------ CIT -- */
@@ -104,7 +105,7 @@ export class TaxService {
       prepayments: toAmount(prepayments?.paid),
       annualTurnover: toAmount(totals?.revenue),
     });
-    return this.persist(principal, result, periodStart, periodEnd);
+    return this.localizeResponse(await this.persist(principal, result, periodStart, periodEnd), principal.locale);
   }
 
   /* ------------------------------------------------------------------ PIT -- */
@@ -139,7 +140,7 @@ export class TaxService {
       })),
       deductions: toAmount(deductions?.amount),
     });
-    return this.persist(principal, result, periodStart, periodEnd);
+    return this.localizeResponse(await this.persist(principal, result, periodStart, periodEnd), principal.locale);
   }
 
   /* ------------------------------------------------------------- property -- */
@@ -214,10 +215,21 @@ export class TaxService {
       [property.id, input.year, result.totalDue],
     );
 
-    return { ...persisted, property: property as unknown as Record<string, unknown> };
+    return {
+      ...this.localizeResponse(persisted, principal.locale),
+      property: property as unknown as Record<string, unknown>,
+    };
   }
 
   /* ------------------------------------------------------------ persistence -- */
+
+  /**
+   * The kernel speaks English and the database keeps exactly what it produced;
+   * this is the last step before the response leaves the API.
+   */
+  private localizeResponse(response: ComputedResponse, locale: string): ComputedResponse {
+    return { ...response, result: localizeTaxResult(response.result, locale) };
+  }
 
   private async persist(principal: Principal, result: TaxResult, periodStart: string, periodEnd: string): Promise<ComputedResponse> {
     const range = this.periods.monthRange(periodStart, periodEnd);
@@ -308,14 +320,17 @@ export class TaxService {
     );
   }
 
-  async getComputation(tenantId: string, id: string) {
+  async getComputation(tenantId: string, id: string, locale: string = 'en') {
     const row = await this.db.one<{ result: TaxResult; steps: unknown; id: string; created_at: string }>(
       `select id, result, steps, total_due, period_start, period_end, tax_type, rule_pack_hash, created_at
          from tax_computations where id = $1 and tenant_id = $2`,
       [id, tenantId],
     );
     if (!row) throw AppError.notFound('COMPUTATION_NOT_FOUND', 'Computation not found');
-    return row;
+    if (locale !== 'sq') return row;
+    const steps = Array.isArray(row.steps) ? (row.steps as LocalizableResult['steps']) : undefined;
+    const localisedSteps = steps ? localizeTaxResult({ steps }, locale).steps : row.steps;
+    return { ...row, result: localizeTaxResult(row.result, locale), steps: localisedSteps };
   }
 
   /** Aggregate tax position used by the dashboard. */

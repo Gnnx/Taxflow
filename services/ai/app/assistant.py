@@ -93,6 +93,71 @@ def compose(question: str, context: Dict[str, Any], locale: str = "en") -> Dict[
         lines.append(DISCLAIMER["sq" if locale == "sq" else "en"])
         return "\n".join(lines)
 
+    if intent == "PAYMENT_PLAN":
+        plan = context.get("plan") or {}
+        health = plan.get("health") or {}
+        steps = plan.get("steps") or []
+        total_outstanding = plan.get("totalOutstanding", 0)
+        total_overdue = plan.get("totalOverdue", 0)
+        band = health.get("band", "GOOD")
+        score = health.get("score", 100)
+        reasons = health.get("reasons") or []
+        band_text = {
+            "sq": {"GOOD": "në rregull", "WATCH": "për t’u vëzhguar", "AT_RISK": "në rrezik"},
+            "en": {"GOOD": "healthy", "WATCH": "watch", "AT_RISK": "at risk"},
+        }["sq" if locale == "sq" else "en"].get(band, str(band))
+        lines = []
+        if float(total_outstanding or 0) > 0:
+            if locale == "sq":
+                lines.append(
+                    f"Gjithsej ke për të paguar {money(total_outstanding, locale)}, prej të cilave "
+                    f"{money(total_overdue, locale)} janë të vonuara."
+                )
+            else:
+                lines.append(
+                    f"You have {money(total_outstanding, locale)} to pay in total, of which "
+                    f"{money(total_overdue, locale)} is overdue."
+                )
+        else:
+            lines.append("Nuk ke detyrime të hapura tani." if locale == "sq" else "You have no open obligations right now.")
+        lines.append("")
+        if locale == "sq":
+            lines.append(
+                f"Treguesi yt i brendshëm i shëndetit: {score}/100 ({band_text}). "
+                "Ky është vlerësim i platformës, jo notë e shtetit ose e bankës."
+            )
+        else:
+            lines.append(
+                f"Your internal health indicator: {score}/100 ({band_text}). "
+                "This is the platform's own indicator, not a state or bank rating."
+            )
+        if reasons:
+            lines.append("")
+            lines.append("Çfarë e ul atë:" if locale == "sq" else "What pulls it down:")
+            for reason in reasons:
+                lines.append(f"• {reason.get('text')}")
+        lines.append("")
+        lines.append("Radha e veprimeve, sipas rëndësisë:" if locale == "sq" else "What to do, in order:")
+        for step in steps:
+            amount = step.get("amount")
+            suffix = f" — {money(amount, locale)}" if amount not in (None, "") else ""
+            lines.append(f"{step.get('order')}. {step.get('title')}{suffix}")
+            lines.append(f"   {step.get('detail')}")
+        lines.append("")
+        if locale == "sq":
+            lines.append(
+                "Për të mos pasur probleme me shtetin, dy gjërat që ndryshojnë më shumë janë: mos lër asnjë "
+                "detyrim të kalojë afatin, dhe mos lër fatura të paaprovuara — pa to TVSH-ja e zbritshme nuk "
+                "njihet dhe deklarata del më e lartë sesa duhet."
+            )
+        else:
+            lines.append(
+                "To stay clear of the state, two things matter most: never let an obligation pass its due "
+                "date, and never leave invoices unapproved — without them the input VAT is not claimed and "
+                "the declaration comes out higher than it should."
+            )
+        return _result(build(lines), citations, tool_trace)
+
     if intent == "OBLIGATIONS_TOTAL":
         open_items = [o for o in obligations if float(o.get("balance") or 0) > 0 and o.get("status") != "SETTLED"]
         totals = context.get("totalsByType") or {}
@@ -368,7 +433,8 @@ def compose_with_llm(question: str, context: Dict[str, Any], locale: str, histor
                 "You are TAXFLOW AI, a tax assistant for Kosovo. Use ONLY the numbers in the JSON context. "
                 "Never compute or invent a tax figure, rate or deadline. If the context does not contain the answer, "
                 "say you cannot confirm it and point to the rule catalogue. Never accuse anyone of fraud. "
-                f"Answer in {'Albanian' if locale == 'sq' else 'English'} in at most 180 words."
+                "Answer entirely in {lang}, including headings, bullets and any closing note — never mix languages. "
+                "At most 180 words.".replace("{lang}", "Albanian" if locale == "sq" else "English")
             )
             payload = {
                 "model": os.getenv("OPENAI_MODEL", "gpt-4o-mini"),

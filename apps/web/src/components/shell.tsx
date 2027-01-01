@@ -25,6 +25,7 @@ const NAV: NavItem[] = [
   { href: '/app/property-tax', key: 'navProperty', permission: 'property:read' },
   { href: '/app/payroll', key: 'navPayroll', permission: 'employee:read' },
   { href: '/app/payments', key: 'navPayments', permission: 'obligation:read' },
+  { href: '/app/plan', key: 'navPlan', permission: 'document:read' },
   { href: '/app/risk', key: 'navRisk', permission: 'risk:read' },
   { href: '/app/assistant', key: 'navAssistant', permission: 'assistant:use' },
   { href: '/app/reports', key: 'navReports', permission: 'report:read' },

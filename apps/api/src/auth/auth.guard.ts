@@ -71,6 +71,13 @@ export class AuthGuard implements CanActivate {
 
     const resolved = await this.auth.permissionsAndTenant(user.id, requestedTenant, payload.sid);
 
+    // The reader's language, not the account's registration language: the API
+    // phrases text (assistant answers, notifications, risk explanations) and has
+    // to match the interface the person is looking at.
+    const localeHeader = req.headers['x-locale'];
+    const locale: 'sq' | 'en' =
+      localeHeader === 'en' || localeHeader === 'sq' ? localeHeader : user.locale;
+
     const principal: Principal = {
       userId: user.id,
       email: user.email,
@@ -82,7 +89,7 @@ export class AuthGuard implements CanActivate {
       role: resolved.role,
       permissions: permissionsForRole(resolved.role),
       institutionId: resolved.institutionId,
-      locale: user.locale,
+      locale,
       mustChangePassword: Boolean(user.must_change_password),
       isImpersonation: false,
       ip: req.ip ?? '',

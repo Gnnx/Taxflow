@@ -20,6 +20,8 @@
 * Rate limits: auth 10/min/IP, assistant 30/min/user, extraction 60/hour/tenant.
 * Pagination and filtering are allow-listed per collection; unknown filters are rejected, not silently ignored.
 
+Locale travels with the request: every call may send `x-locale: sq|en`. The API uses it for text it generates itself (assistant answers and notices, risk signal wording, notification titles and bodies, report catalogue, tax derivation labels) and falls back to the account's stored locale. Nothing user-facing is served in a language other than the one the request asked for.
+
 ## 2. Endpoint reference
 
 ### Auth
@@ -98,24 +100,33 @@
 | POST | `/v1/payments/:id/confirmation-document` | Upload proof → extraction → match |
 | GET | `/v1/payments` · `/v1/payments/receipts/:id` | |
 
+### Payment plan (compliance)
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/v1/compliance/plan` | Ordered payment plan + internal health indicator for the caller's organisation: `totalOutstanding`, `totalOverdue`, `overdue`/`dueSoon`/`later`, `steps[{order, code, title, detail, amount, dueDate}]`, `health{score, scale, band, reasons[], openSignals, highSeveritySignals, documentsAwaitingReview, unfiledPeriods[]}` |
+
+Step codes, in the order they are emitted when they apply: `PAY_OVERDUE`, `PAY_DUE_SOON`, `FILE_DECLARATIONS`, `APPROVE_DOCUMENTS`, `CLEAR_SIGNALS`, or `ALL_CLEAR` when nothing is open. Figures come from the organisation's own obligations, documents, declarations and risk signals; the plan never estimates a figure and never moves money. `health.scale` is the denominator of the indicator (100) and `health.band` is `GOOD` ≥ 85, `WATCH` ≥ 60, `AT_RISK` below.
+
+The internal indicator belongs to TAXFLOW AI — it is not a Tax Administration score, not a credit rating, and is never transmitted anywhere. The response text follows the request locale.
+
 ### Risk
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/v1/risk/signals` | Filter by category, severity, status |
 | POST | `/v1/risk/signals/:id/acknowledge` · `/dismiss` | Reason required |
 | POST | `/v1/risk/scan` | Trigger detection pass |
-| GET | `/v1/risk/summary` | Score, band, top drivers |
+| GET | `/v1/risk/summary` | Score, band, top drivers. Signal `title`/`explanation` are returned in the request locale |
 
 ### Assistant
 | Method | Path | Notes |
 | --- | --- | --- |
-| POST | `/v1/assistant/messages` | `{conversationId?, message}` → grounded answer + tool trace |
+| POST | `/v1/assistant/messages` | `{conversationId?, message}` → grounded answer + tool trace; the `PAYMENT_PLAN` intent answers "what do I pay, in what order" from `/v1/compliance/plan` |
 | GET | `/v1/assistant/conversations` · `/:id` | |
 
 ### Reporting
 | Method | Path | Notes |
 | --- | --- | --- |
-| GET | `/v1/reports/catalog` | Available report definitions |
+| GET | `/v1/reports/catalog` | Available report definitions, titled in the request locale |
 | POST | `/v1/reports/:code/generate` | Period + format |
 | GET | `/v1/reports/:id` | Status + download link |
 | GET | `/v1/reports/dashboard` | KPI bundle for the main dashboard |

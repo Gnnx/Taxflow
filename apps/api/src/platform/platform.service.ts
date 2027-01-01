@@ -324,13 +324,15 @@ export class PlatformService {
         [tenant!.id, JSON.stringify({ email: true, deadlines: true, risk: true })],
       );
       await this.db.query(
-        `insert into notifications (tenant_id, user_id, kind, title, body)
-         values ($1, $2, 'INFO', $3, $4)`,
+        `insert into notifications (tenant_id, user_id, kind, title, body, title_sq, body_sq)
+         values ($1, $2, 'INFO', $3, $4, $5, $6)`,
         [
           tenant!.id,
           user.id,
           'Organisation created',
           `${legalName} is ready. Open Getting started to see how uploads, review, tax and filings fit together.`,
+          'Organizata u krijua',
+          `${legalName} është gati. Hap Udhëzuesin për të parë si lidhen ngarkimet, shqyrtimi, taksat dhe deklaratat.`,
         ],
       );
 

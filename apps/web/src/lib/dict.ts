@@ -11,6 +11,7 @@ export interface Dictionary {
   navProperty: string;
   navPayroll: string;
   navPayments: string;
+  navPlan: string;
   navRisk: string;
   navAssistant: string;
   navReports: string;
@@ -143,6 +144,12 @@ export interface Dictionary {
   // assistant
   assistantTitle: string;
   assistantHint: string;
+  paymentPlan: string;
+  paymentPlanHint: string;
+  healthIndicator: string;
+  healthIndicatorHint: string;
+  planOrder: string;
+  planWhy: string;
   sendMessage: string;
   evidence: string;
   toolsUsed: string;
@@ -170,6 +177,7 @@ export const en: Dictionary = {
   navProperty: 'Property',
   navPayroll: 'Payroll',
   navPayments: 'Payments',
+  navPlan: 'Payment plan',
   navRisk: 'Risk',
   navAssistant: 'Assistant',
   navReports: 'Reports',
@@ -293,6 +301,12 @@ export const en: Dictionary = {
 
   assistantTitle: 'Tax assistant',
   assistantHint: 'Answers use only your records and cite the rule behind every figure.',
+  paymentPlan: 'Payment plan',
+  paymentPlanHint: 'What to pay now, in what order, and what keeps your record clean with the state.',
+  healthIndicator: 'Internal health indicator',
+  healthIndicatorHint: 'A TAXFLOW AI indicator built from your own records — not a state score and not a credit rating.',
+  planOrder: 'Order of operations',
+  planWhy: 'What pulls the indicator down',
   sendMessage: 'Send',
   evidence: 'Evidence',
   toolsUsed: 'Tool calls',
@@ -319,6 +333,7 @@ export const sq: Dictionary = {
   navProperty: 'Prona',
   navPayroll: 'Pagat',
   navPayments: 'Pagesat',
+  navPlan: 'Plani i pagesave',
   navRisk: 'Rreziku',
   navAssistant: 'Asistenti',
   navReports: 'Raportet',
@@ -442,6 +457,12 @@ export const sq: Dictionary = {
 
   assistantTitle: 'Asistenti tatimor',
   assistantHint: 'Përgjigjet përdorin vetëm të dhënat e tua dhe citojnë rregullin pas çdo shifre.',
+  paymentPlan: 'Plani i pagesave',
+  paymentPlanHint: 'Çka me pagu tani, në çfarë radhe, dhe çka e mban evidencën të pastër ndaj shtetit.',
+  healthIndicator: 'Treguesi i brendshëm i shëndetit',
+  healthIndicatorHint: 'Tregues i TAXFLOW AI i ndërtuar nga të dhënat e tua — jo notë e shtetit dhe jo vlerësim kredie.',
+  planOrder: 'Radha e veprimeve',
+  planWhy: 'Çka e ul treguesin',
   sendMessage: 'Dërgo',
   evidence: 'Dëshmia',
   toolsUsed: 'Thirrjet e mjeteve',

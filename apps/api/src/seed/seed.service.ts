@@ -398,12 +398,16 @@ export class SeedService implements OnModuleInit {
       kind: 'RISK',
       title: 'Possible inconsistency detected in your invoices',
       body: 'One of your supplier invoices appears to have been recorded twice. Open Risk to review the evidence.',
+      titleSq: 'Mospërputhje e mundshme në faturat e tua',
+      bodySq: 'Një faturë e furnitorit duket se është regjistruar dy herë. Hap Rrezikun për të parë provat.',
       link: '/app/risk',
     });
     await this.notifications.create(citizen.tenantId, {
       kind: 'PAYMENT',
       title: 'Property tax installment paid',
       body: 'Your first property tax installment has been matched to its obligation.',
+      titleSq: 'Kësti i tatimit në pronë u pagua',
+      bodySq: 'Kësti i parë i tatimit në pronë u përputh me detyrimin përkatës.',
       link: '/app/property-tax',
     });
 

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { ACCESS_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions } from '@/lib/server';
+import { ACCESS_COOKIE, LOCALE_COOKIE, REFRESH_COOKIE, apiUrl, cookieOptions } from '@/lib/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,7 +40,9 @@ async function forward(request: Request, context: RouteContext): Promise<Respons
   // Callers pass the API path verbatim (e.g. /v1/documents); no prefix is added here.
   const target = apiUrl(`/${path.join('/')}${url.search}`);
 
-  const headers: Record<string, string> = { accept: 'application/json' };
+  // Same reason as in apiServer: the API speaks the reader's language.
+  const locale = readCookie(request, LOCALE_COOKIE) === 'en' ? 'en' : 'sq';
+  const headers: Record<string, string> = { accept: 'application/json', 'x-locale': locale };
   const contentType = request.headers.get('content-type');
   if (contentType) headers['content-type'] = contentType;
   const idempotencyKey = request.headers.get('idempotency-key');
