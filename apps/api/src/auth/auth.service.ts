@@ -334,37 +334,47 @@ export class AuthService {
    *
    * This is what the first-sign-in gate calls: an account registered by a platform
    * administrator holds a password somebody else chose, and it must not survive
-   * past the owner's first session. The same endpoint serves any later change, so
-   * there is one place where the policy is applied and one place where sessions
-   * are cleaned up.
+   * past the owner's first session. On that first sign-in the temporary password
+   * is not asked for again — signing in already proved the owner had it, and a
+   * handover that was verbal or lost cannot be repeated. Every later change still
+   * has to prove the current credential. Either way there is one place where the
+   * policy is applied and one place where sessions are cleaned up.
    */
   async changePassword(
-    input: { userId: string; sessionId: string; currentPassword: string; newPassword: string },
+    input: { userId: string; sessionId: string; currentPassword?: string; newPassword: string },
     meta: { ip?: string; userAgent?: string; requestId?: string } = {},
   ): Promise<{ changed: true }> {
     const user = await this.db.one<UserRow>('select * from users where id = $1', [input.userId]);
     if (!user) throw AppError.notFound('USER_NOT_FOUND', 'Account not found');
 
-    if (!input.currentPassword) {
-      throw AppError.badRequest('PASSWORD_REQUIRED', 'Enter your current password');
-    }
-    const ok = await bcrypt.compare(input.currentPassword, user.password_hash);
-    if (!ok) {
-      await this.audit.record({
-        actorId: user.id,
-        actorEmail: user.email,
-        action: 'auth.password.change_failed',
-        outcome: 'FAILURE',
-        ip: meta.ip,
-        userAgent: meta.userAgent,
-        requestId: meta.requestId,
-        after: { reason: 'BAD_PASSWORD' },
-      });
-      throw AppError.unauthorised('PASSWORD_INVALID', 'Your current password is not correct');
+    // A pending first sign-in skips the current-password check: the account is
+    // still holding a credential somebody else chose, and login already proved
+    // the owner possessed it. Re-typing it would only add a step the owner may
+    // not be able to complete. Later changes still have to prove it.
+    if (!user.must_change_password) {
+      if (!input.currentPassword) {
+        throw AppError.badRequest('PASSWORD_REQUIRED', 'Enter your current password');
+      }
+      const ok = await bcrypt.compare(input.currentPassword, user.password_hash);
+      if (!ok) {
+        await this.audit.record({
+          actorId: user.id,
+          actorEmail: user.email,
+          action: 'auth.password.change_failed',
+          outcome: 'FAILURE',
+          ip: meta.ip,
+          userAgent: meta.userAgent,
+          requestId: meta.requestId,
+          after: { reason: 'BAD_PASSWORD' },
+        });
+        throw AppError.unauthorised('PASSWORD_INVALID', 'Your current password is not correct');
+      }
     }
 
     assertPasswordPolicy(input.newPassword);
-    if (input.newPassword === input.currentPassword) {
+    // Reusing the credential already in force — on the first sign-in, the
+    // temporary one — would leave the account with a key somebody else picked.
+    if (await bcrypt.compare(input.newPassword, user.password_hash)) {
       throw AppError.unprocessable('PASSWORD_UNCHANGED', 'Choose a password that differs from the current one');
     }
 

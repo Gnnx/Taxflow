@@ -14,13 +14,15 @@ import { api } from '@/lib/client';
  * must not survive the owner's first session, so this form stands between signing
  * in and the workspace: the API refuses every other route until the password has
  * been replaced, and the app sends the person here.
+ *
+ * The temporary password is deliberately not asked for again. Signing in already
+ * proved the owner had it, so the only thing this screen needs is the new one.
  */
 export function PasswordGate({ email, onDone }: { email: string; onDone?: () => void }) {
   const { locale } = useLocale();
   const sq = locale === 'sq';
   const router = useRouter();
 
-  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [repeat, setRepeat] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,12 +33,10 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
   const noLetter = newPassword.length > 0 && !/[A-Za-z]/.test(newPassword);
   const mismatch = repeat.length > 0 && repeat !== newPassword;
   const ready =
-    currentPassword.length > 0 &&
     newPassword.length >= 12 &&
     /[A-Za-z]/.test(newPassword) &&
     /\d/.test(newPassword) &&
-    repeat === newPassword &&
-    newPassword !== currentPassword;
+    repeat === newPassword;
 
   const submit = async () => {
     setBusy(true);
@@ -44,7 +44,7 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
     try {
       await api('/v1/auth/password', {
         method: 'POST',
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({ newPassword }),
       });
       if (onDone) onDone();
       else router.push('/app');
@@ -74,20 +74,6 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
         {error ? <ErrorNote message={error} /> : null}
 
         <div className="grid gap-1">
-          <label className="label" htmlFor="pw-current">
-            {sq ? 'Fjalëkalimi aktual' : 'Current password'}
-          </label>
-          <input
-            id="pw-current"
-            className="input"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-          />
-        </div>
-
-        <div className="grid gap-1">
           <label className="label" htmlFor="pw-new">
             {sq ? 'Fjalëkalimi i re' : 'New password'}
           </label>
@@ -108,9 +94,6 @@ export function PasswordGate({ email, onDone }: { email: string; onDone?: () => 
             </li>
             <li className={noDigit ? 'text-rose-700' : undefined}>
               {sq ? 'Të përmbajë numër' : 'Contains a number'}
-            </li>
-            <li className={newPassword && newPassword === currentPassword ? 'text-rose-700' : undefined}>
-              {sq ? 'Ndryshe nga fjalëkalimi i vjetër' : 'Different from the one you were given'}
             </li>
           </ul>
         </div>

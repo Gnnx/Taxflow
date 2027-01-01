@@ -159,22 +159,35 @@ describe('first sign-in of a provisioned account', () => {
     await expect(guard.canActivate(context(allowRoute))).resolves.toBe(true);
   });
 
-  it('rejects a wrong current password and a weak or unchanged new one', async () => {
+  it('lets the owner set a new password without repeating the temporary one', async () => {
     const { email, password } = await provisionCorporate();
     const session = await auth.login({ email, password, meta: {} });
     const ids = { userId: session.user.id, sessionId: (await currentSessionId(db, email))! };
 
-    await expect(
-      auth.changePassword({ ...ids, currentPassword: 'not-my-password', newPassword: 'Kalon-Fjala-456' }),
-    ).rejects.toThrow(/current password is not correct/i);
+    // The gate sends only the new password: login already proved the temporary
+    // credential, and the owner may not even have it written down.
+    const result = await auth.changePassword({ ...ids, newPassword: 'Kalon-Fjala-456' });
+    expect(result.changed).toBe(true);
 
-    await expect(
-      auth.changePassword({ ...ids, currentPassword: password, newPassword: 'short' }),
-    ).rejects.toThrow(/at least 12 characters/i);
+    const row = await db.query<{ must_change_password: boolean }>(
+      'select must_change_password from users where lower(email) = $1',
+      [email],
+    );
+    expect(row.rows[0].must_change_password).toBe(false);
+  });
 
-    await expect(
-      auth.changePassword({ ...ids, currentPassword: password, newPassword: password }),
-    ).rejects.toThrow(/differs from the current one/i);
+  it('still refuses a weak or unchanged new password on the first sign-in', async () => {
+    const { email, password } = await provisionCorporate();
+    const session = await auth.login({ email, password, meta: {} });
+    const ids = { userId: session.user.id, sessionId: (await currentSessionId(db, email))! };
+
+    await expect(auth.changePassword({ ...ids, newPassword: 'short' })).rejects.toThrow(/at least 12 characters/i);
+
+    // Reusing the temporary password would leave the handed-over credential in
+    // place, so the change is refused even though it is not asked for again.
+    await expect(auth.changePassword({ ...ids, newPassword: password })).rejects.toThrow(
+      /differs from the current one/i,
+    );
 
     // Nothing changed, so the gate is still closed.
     const row = await db.query<{ must_change_password: boolean }>(
@@ -182,6 +195,25 @@ describe('first sign-in of a provisioned account', () => {
       [email],
     );
     expect(row.rows[0].must_change_password).toBe(true);
+  });
+
+  it('still requires the current password once the first sign-in is done', async () => {
+    const { email, password } = await provisionCorporate();
+    const session = await auth.login({ email, password, meta: {} });
+    const ids = { userId: session.user.id, sessionId: (await currentSessionId(db, email))! };
+    await auth.changePassword({ ...ids, newPassword: 'Fjala-Ime-E-Re-2027' });
+
+    await expect(auth.changePassword({ ...ids, newPassword: 'Tjeter-Fjala-2027' })).rejects.toThrow(
+      /current password/i,
+    );
+    await expect(
+      auth.changePassword({ ...ids, currentPassword: 'not-my-password', newPassword: 'Tjeter-Fjala-2027' }),
+    ).rejects.toThrow(/current password is not correct/i);
+    await auth.changePassword({
+      ...ids,
+      currentPassword: 'Fjala-Ime-E-Re-2027',
+      newPassword: 'Tjeter-Fjala-2027',
+    });
   });
 
   it('clears the flag, keeps the current session and signs out the others', async () => {
@@ -193,7 +225,6 @@ describe('first sign-in of a provisioned account', () => {
     const result = await auth.changePassword({
       userId: second.user.id,
       sessionId,
-      currentPassword: password,
       newPassword: 'Fjala-Ime-E-Re-2027',
     });
     expect(result.changed).toBe(true);
@@ -221,26 +252,23 @@ describe('first sign-in of a provisioned account', () => {
     expect(again.user.mustChangePassword).toBe(false);
   });
 
-  it('audits the change, and the failed attempt before it', async () => {
+  it('audits the first sign-in change, and a failed change after it', async () => {
     const { email, password } = await provisionCorporate();
     const session = await auth.login({ email, password, meta: {} });
     const sessionId = (await currentSessionId(db, email))!;
 
+    await auth.changePassword({ userId: session.user.id, sessionId, newPassword: 'Fjala-Ime-E-Re-2027' });
+    // Once the flag is cleared the current password is required again, and a
+    // wrong one is still written to the audit chain.
     await auth
-      .changePassword({ userId: session.user.id, sessionId, currentPassword: 'wrong', newPassword: 'Fjala-Ime-E-Re-2027' })
+      .changePassword({ userId: session.user.id, sessionId, currentPassword: 'wrong', newPassword: 'Tjeter-Fjala-2027' })
       .catch(() => undefined);
-    await auth.changePassword({
-      userId: session.user.id,
-      sessionId,
-      currentPassword: password,
-      newPassword: 'Fjala-Ime-E-Re-2027',
-    });
 
     const rows = await db.query<{ action: string; after: Record<string, unknown> }>(
       `select action, after from audit_log where action like 'auth.password.%' order by seq`,
     );
-    expect(rows.rows.map((row) => row.action)).toEqual(['auth.password.change_failed', 'auth.password.changed']);
-    expect(rows.rows[1].after).toMatchObject({ firstSignIn: true, otherSessionsRevoked: true });
+    expect(rows.rows.map((row) => row.action)).toEqual(['auth.password.changed', 'auth.password.change_failed']);
+    expect(rows.rows[0].after).toMatchObject({ firstSignIn: true, otherSessionsRevoked: true });
   });
 });
 
