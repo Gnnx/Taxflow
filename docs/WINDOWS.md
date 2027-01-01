@@ -109,7 +109,7 @@ npm run dev            # everything, with hot reload
 npm run dev:api        # only the API (compiles, then runs on :4000)
 npm run dev:web        # only the web app on :3000
 npm run dev:ai         # only the AI service on :8000
-npm test               # 112 API tests
+npm test               # 117 API tests
 npm run reset:demo     # wipe the demo database (stop the API first)
 npm run build          # production build of API + web
 npm start              # run the production build on one port (:3000)

@@ -87,6 +87,13 @@ export class PlatformController {
     });
   }
 
+  /**
+   * Correct the details of an organisation that was registered with a mistake:
+   * registered name, display name, business number, VAT number, VAT flag,
+   * industry, municipality and status. The kind of organisation, its members and
+   * its data are out of reach here, and every field that moves is audited with
+   * the value it had before.
+   */
   @Patch('tenants/:id')
   async update(@CurrentPrincipal() principal: Principal, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.platform.update(id, body, principal);

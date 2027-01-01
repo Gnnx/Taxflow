@@ -10,6 +10,40 @@ GitHub release.
 
 ## [Unreleased]
 
+## [1.3.2] - 2027-01-01
+
+_Corporate details can be corrected by the platform administrator_
+
+### Added
+
+- **The platform administrator can correct an organisation's details.** A corporate
+  is registered once, from a form somebody types by hand, and a wrong business number,
+  a misspelled registered name or the wrong municipality then travels into every
+  document and declaration that organisation produces. Each row in the console now has
+  **Edit**, which opens the stored values and lets the administrator fix the registered
+  name, display name, business number (NUI), VAT number and VAT flag, industry,
+  municipality and status.
+
+  Only the fields that actually change are written, and they are recorded in the audit
+  chain with the value they had before — a correction is as visible as the original
+  entry. The kind of organisation (a business never becomes an institution), its
+  members and its data (documents, computations, declarations) are out of reach, and a
+  correction never rewrites documents that were already issued.
+
+  The rules are the registration rules: the NUI is 9 digits and cannot belong to
+  another organisation, a VAT number looks like `K811234567` and requires the VAT flag,
+  an empty VAT number clears it, an empty display name falls back to the registered
+  name, and the municipality must exist. A patch that matches what is stored writes
+  nothing at all.
+
+### Changed
+
+- `PATCH v1/platform/tenants/:id` accepts `legalName`, `vatNumber` and
+  `municipalityId` in addition to the fields it already took, and answers with
+  `{ tenant, changed }` so a caller can tell a real correction from a no-op. The
+  platform list and detail endpoints now carry `municipality_id`, and the detail
+  endpoint carries `vat_number`, so the console can prefill the form from the row.
+
 ## [1.3.1] - 2027-01-01
 
 _Password setup for a corporate created by the administrator: the first sign-in asks only for the new password_
@@ -186,7 +220,8 @@ database.
   period with itself in change explanations.
 - Money columns now return numbers rather than driver-dependent strings.
 
-[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/Gnnx/Taxflow/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.2
 [1.3.1]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.1
 [1.3.0]: https://github.com/Gnnx/Taxflow/releases/tag/v1.3.0
 [1.2.2]: https://github.com/Gnnx/Taxflow/releases/tag/v1.2.2

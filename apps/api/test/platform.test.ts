@@ -202,6 +202,96 @@ describe('platform administration', () => {
     expect(audited.rows[0]).toMatchObject({ action: 'organisation.status_changed', after: { status: 'SUSPENDED' } });
   });
 
+  /**
+   * Registering happens once, from a form somebody filled in by hand. A typo in
+   * the business number or the wrong municipality then travels into every
+   * declaration that organisation files, so the administrator has to be able to
+   * put it right — and the correction has to be as visible as the original entry.
+   */
+  it('corrects a registered name, business number, VAT number and municipality', async () => {
+    const { tenant } = await create();
+    const municipality = await db.query<{ id: string }>(
+      `insert into municipalities (code, name_sq, name_en) values ('PR', 'Prishtina', 'Pristina') returning id`,
+    );
+    const municipalityId = municipality.rows[0].id;
+
+    const result = await platform.update(
+      tenant.id,
+      {
+        legalName: 'Arta Retail Sh.p.k.',
+        nui: '822222222',
+        vatNumber: 'k822222222',
+        vatRegistered: true,
+        industry: 'Wholesale',
+        municipalityId,
+      },
+      ADMIN,
+    );
+
+    expect(result.changed).toBe(true);
+    expect(result.tenant).toMatchObject({
+      legal_name: 'Arta Retail Sh.p.k.',
+      nui: '822222222',
+      // Stored in the canonical shape, whatever case was typed.
+      vat_number: 'K822222222',
+      industry: 'Wholesale',
+      municipality_id: municipalityId,
+    });
+    // The display name followed the registered name because it was never set by hand.
+    expect(result.tenant.display_name).toBe('Arta Retail Sh.p.k.');
+
+    const audited = await db.query<{ action: string; before: Record<string, unknown>; after: Record<string, unknown> }>(
+      `select action, before, after from audit_log where action = 'organisation.updated'`,
+    );
+    expect(audited.rows).toHaveLength(1);
+    expect(audited.rows[0].before).toMatchObject({ legal_name: 'Arta Retail SH.P.K.', nui: '811111111' });
+    expect(audited.rows[0].after).toMatchObject({ legal_name: 'Arta Retail Sh.p.k.', nui: '822222222' });
+  });
+
+  it('refuses a correction that takes another organisation\'s business number', async () => {
+    const { tenant: first } = await create();
+    const { tenant: second } = await create({
+      legalName: 'Berisha Accounting',
+      nui: '833333333',
+      owner: { fullName: 'Lirije Berisha', email: 'lirije@berisha.example', password: 'Kalon-Fjala-123' },
+    });
+
+    await expect(platform.update(second.id, { nui: '811111111' }, ADMIN)).rejects.toThrow(/already registered/i);
+
+    // Its own number is not a conflict with itself.
+    const kept = await platform.update(second.id, { nui: '833333333', industry: 'Accounting' }, ADMIN);
+    expect(kept.tenant.nui).toBe('833333333');
+    expect(first.nui).toBe('811111111');
+  });
+
+  it('refuses a malformed VAT number and an unknown municipality', async () => {
+    const { tenant } = await create();
+
+    await expect(platform.update(tenant.id, { vatNumber: '822222222' }, ADMIN)).rejects.toThrow(/K811234567/);
+    await expect(
+      platform.update(tenant.id, { municipalityId: '99999999-9999-4999-8999-999999999999' }, ADMIN),
+    ).rejects.toThrow(/unknown municipality/i);
+    await expect(platform.update(tenant.id, { legalName: ' ' }, ADMIN)).rejects.toThrow(/registered name/i);
+    await expect(platform.update(tenant.id, {}, ADMIN)).rejects.toThrow(/No supported field/i);
+  });
+
+  it('writes nothing when the correction matches what is already stored', async () => {
+    const { tenant } = await create();
+
+    const unchanged = await platform.update(tenant.id, { legalName: 'Arta Retail SH.P.K.', nui: '811111111' }, ADMIN);
+    expect(unchanged.changed).toBe(false);
+
+    const audited = await db.query(`select id from audit_log where action = 'organisation.updated'`);
+    expect(audited.rows).toHaveLength(0);
+  });
+
+  it('clears a display name so the registered name shows again', async () => {
+    const { tenant } = await create({ displayName: 'Arta' });
+
+    const cleared = await platform.update(tenant.id, { displayName: '' }, ADMIN);
+    expect(cleared.tenant.display_name).toBe('Arta Retail SH.P.K.');
+  });
+
   it('lists organisations with their owner and hides institution tenants', async () => {
     const { tenant } = await create();
     const list = await platform.list({});

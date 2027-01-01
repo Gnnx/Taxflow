@@ -44,6 +44,7 @@ export interface OrganisationRow {
   vat_number: string | null;
   vat_registered: boolean;
   industry: string | null;
+  municipality_id?: string | null;
   status: string;
   created_at: string;
 }
@@ -107,7 +108,8 @@ export class PlatformService {
 
     const rows = await this.db.query<Record<string, unknown>>(
       `select t.id, t.type, t.legal_name, t.display_name, t.nui, t.vat_number, t.vat_registered, t.industry,
-              t.status, t.created_at, coalesce(m.name_sq, m.name_en) as municipality_name,
+              t.status, t.created_at, t.municipality_id,
+              coalesce(m.name_sq, m.name_en) as municipality_name,
               (select count(*) from memberships mm where mm.tenant_id = t.id and mm.status = 'ACTIVE') as members,
               owner.email      as owner_email,
               owner.full_name  as owner_name,
@@ -184,7 +186,8 @@ export class PlatformService {
 
   async detail(id: string) {
     const tenant = await this.db.one<OrganisationRow>(
-      `select id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, status, created_at
+      `select id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, municipality_id,
+              status, created_at
          from tenants where id = $1 and type <> 'INSTITUTION'`,
       [id],
     );
@@ -378,15 +381,30 @@ export class PlatformService {
     };
   }
 
-  async update(id: string, patch: Record<string, unknown>, principal: Principal) {
+  /**
+   * Correct an organisation's details.
+   *
+   * A corporate is registered once, from a form somebody typed by hand, and a
+   * wrong business number, a misspelled registered name or the wrong municipality
+   * then travels into every document, computation and declaration that
+   * organisation produces. The administrator can put those fields right here.
+   *
+   * What does not change: the kind of organisation (a business never becomes an
+   * institution) and the history. Every value that moves is written to the audit
+   * chain with the value it had before, so a correction is as visible as the
+   * original entry. A patch that matches what is already stored writes nothing.
+   */
+  async update(id: string, patch: Record<string, unknown>, principal: Principal): Promise<{ tenant: OrganisationRow; changed: boolean }> {
     const before = await this.db.one<OrganisationRow>(
-      `select id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, status, created_at
+      `select id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, municipality_id,
+              status, created_at
          from tenants where id = $1 and type <> 'INSTITUTION'`,
       [id],
     );
     if (!before) throw AppError.notFound('TENANT_NOT_FOUND', 'Organisation not found');
 
     const next: Record<string, unknown> = {};
+
     if (patch.status !== undefined) {
       const status = String(patch.status);
       if (!TENANT_STATUSES.includes(status as (typeof TENANT_STATUSES)[number])) {
@@ -394,43 +412,101 @@ export class PlatformService {
       }
       next.status = status;
     }
-    if (patch.displayName !== undefined) {
-      const displayName = String(patch.displayName).trim();
-      if (displayName.length < 2) throw AppError.badRequest('NAME_REQUIRED', 'Enter a display name');
-      next.display_name = displayName;
+
+    if (patch.legalName !== undefined) {
+      const legalName = String(patch.legalName).trim();
+      if (legalName.length < 2) throw AppError.badRequest('NAME_REQUIRED', 'Enter the registered name of the organisation');
+      if (legalName.length > 200) throw AppError.badRequest('NAME_TOO_LONG', 'The registered name is too long');
+      next.legal_name = legalName;
+      // The display name follows the registered name unless somebody set it by hand.
+      if (patch.displayName === undefined && (!before.display_name || before.display_name === before.legal_name)) {
+        next.display_name = legalName;
+      }
     }
+
+    if (patch.displayName !== undefined) {
+      // Empty clears it, and the organisation falls back to its registered name.
+      const displayName = String(patch.displayName).trim();
+      next.display_name = displayName || (next.legal_name as string | undefined) || before.legal_name;
+    }
+
     if (patch.industry !== undefined) next.industry = String(patch.industry).trim() || null;
+
     if (patch.nui !== undefined) {
       const nui = String(patch.nui).trim() || null;
       if (nui && !/^\d{9}$/.test(nui)) throw AppError.badRequest('NUI_INVALID', 'A Kosovo business number (NUI) is 9 digits');
+      if (nui) {
+        const duplicate = await this.db.one<{ legal_name: string }>(
+          `select legal_name from tenants where nui = $1 and id <> $2 and type <> 'INSTITUTION'`,
+          [nui, id],
+        );
+        if (duplicate) {
+          throw AppError.conflict('NUI_TAKEN', `Business number ${nui} is already registered to ${duplicate.legal_name}`);
+        }
+      }
       next.nui = nui;
     }
+
+    if (patch.vatNumber !== undefined) {
+      // Same shape the registration form enforces, stored in one casing so two
+      // spellings of the same number cannot look like two organisations.
+      const typed = String(patch.vatNumber).trim();
+      const vatNumber = typed ? typed.toUpperCase() : null;
+      if (vatNumber && !/^K\d{9}$/.test(vatNumber)) {
+        throw AppError.badRequest('VAT_NUMBER_INVALID', 'A VAT number looks like K811234567');
+      }
+      const vatRegistered = next.vat_registered ?? before.vat_registered;
+      if (vatNumber && !vatRegistered) {
+        throw AppError.badRequest(
+          'VAT_FLAG_REQUIRED',
+          'A VAT number was given, so mark the organisation as VAT registered',
+        );
+      }
+      next.vat_number = vatNumber;
+    }
+
     if (patch.vatRegistered !== undefined) next.vat_registered = Boolean(patch.vatRegistered);
+
+    if (patch.municipalityId !== undefined) {
+      const municipalityId = String(patch.municipalityId).trim();
+      if (!municipalityId) next.municipality_id = null;
+      else {
+        const municipality = await this.db.one<{ id: string }>('select id from municipalities where id = $1', [municipalityId]);
+        if (!municipality) throw AppError.badRequest('MUNICIPALITY_UNKNOWN', 'Unknown municipality');
+        next.municipality_id = municipalityId;
+      }
+    }
 
     const fields = Object.keys(next);
     if (!fields.length) throw AppError.badRequest('NOTHING_TO_UPDATE', 'No supported field was provided');
 
-    const assignments = fields.map((field, index) => `${field} = $${index + 2}`).join(', ');
+    const stored = before as unknown as Record<string, unknown>;
+    const same = (field: string) => String(stored[field] ?? '') === String(next[field] ?? '');
+    const changed = fields.filter((field) => !same(field));
+    if (!changed.length) return { tenant: before, changed: false };
+
+    const assignments = changed.map((field, index) => `${field} = $${index + 2}`).join(', ');
     const tenant = await this.db.one<OrganisationRow>(
       `update tenants set ${assignments} where id = $1
-        returning id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, status, created_at`,
-      [id, ...fields.map((field) => next[field])],
+        returning id, type, legal_name, display_name, nui, vat_number, vat_registered, industry, municipality_id,
+                  status, created_at`,
+      [id, ...changed.map((field) => next[field])],
     );
 
     await this.audit.record({
       tenantId: id,
       actorId: principal.userId,
       actorEmail: principal.email,
-      action: next.status ? 'organisation.status_changed' : 'organisation.updated',
+      action: changed.includes('status') ? 'organisation.status_changed' : 'organisation.updated',
       entityType: 'tenant',
       entityId: id,
-      before: Object.fromEntries(fields.map((field) => [field, (before as unknown as Record<string, unknown>)[field]])),
-      after: next,
+      before: Object.fromEntries(changed.map((field) => [field, stored[field] ?? null])),
+      after: Object.fromEntries(changed.map((field) => [field, next[field] ?? null])),
       ip: principal.ip,
       requestId: principal.requestId,
     });
 
-    return { tenant };
+    return { tenant: tenant!, changed: true };
   }
   // ----------------------------------------------------------------- erase
   /**

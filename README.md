@@ -66,7 +66,7 @@ then `npm install && npm run dev`.
 Other commands:
 
 ```bash
-npm test               # 112 API tests
+npm test               # 117 API tests
 npm run build          # production build of the API and the web app
 npm start              # serve the production build on one port (server.mjs)
 npm run bundle         # zip for uploading to a host -> artifacts/
@@ -218,6 +218,13 @@ what it gets instead of a workspace. From there an administrator:
   the API serves nothing else until they do;
 * **sees every organisation** with its owner, member count, document count and
   outstanding tax, filtered by name, NUI, owner email or status;
+* **corrects an organisation's details** — **Edit** on any row opens the stored
+  values and lets the administrator fix a wrong registered name, NUI, VAT number
+  or flag, municipality, industry or the display name. Only the fields that change
+  are written, each recorded in the audit chain with the value it had before; the
+  kind of organisation, its members and its data (documents, computations,
+  declarations) are out of reach, and a correction never rewrites documents that
+  were already issued;
 * **suspends or reactivates** an organisation — a suspended organisation keeps
   every row it owns but can no longer sign in or call the API (`TENANT_SUSPENDED`);
 * **deletes a corporate completely** — the confirmation screen lists exactly what
