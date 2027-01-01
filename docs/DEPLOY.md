@@ -176,6 +176,17 @@ platform keeps working.
 | 502 from the host's proxy | the app is not listening on `$PORT`; do not hard-code 3000 in the start command |
 | Assistant says it is unavailable | AI service not running; set `AI_ENABLED=false` to make that explicit, or start `npm run dev:ai` |
 
+## Building it yourself
+
+`npm ci` under `NODE_ENV=production` installs only production dependencies, and
+`typescript` is a devDependency — so a build step that runs `npm ci && npm run
+build` in a production environment fails at `tsc: not found`. Use
+
+    npm ci --include=dev && npm run build
+
+(the root `render.yaml` blueprint does). At runtime nothing from devDependencies
+is needed: `node server.mjs` starts the compiled API and `next start`.
+
 ## Which hosts can run this
 
 The application is a Node process that keeps a database open on disk — not a

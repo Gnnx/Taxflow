@@ -25,8 +25,11 @@ services:
     plan: free
     region: frankfurt
     branch: arena/e005c6c4-taxflow
-    # next build needs headroom; keep the runtime heap unconstrained.
-    buildCommand: NODE_OPTIONS=--max-old-space-size=1536 npm ci && NODE_OPTIONS=--max-old-space-size=1536 npm run build
+    # NODE_ENV=production below is what Render hands the build as well, and npm
+    # reads it as --omit=dev: without --include=dev the build dies on
+    # `tsc: not found`, because typescript is a devDependency of the workspaces.
+    # The heap flag is for next build; the running process is unconstrained.
+    buildCommand: npm ci --include=dev && NODE_OPTIONS=--max-old-space-size=1536 npm run build
     startCommand: node server.mjs
     healthCheckPath: /health
     autoDeploy: true
