@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentPrincipal, Principal, Require } from '../rbac/request-context';
 import { AppError } from '../common/errors';
 import { PlatformService } from './platform.service';
@@ -66,6 +66,25 @@ export class PlatformController {
       },
       principal,
     );
+  }
+
+  /** What deleting this organisation would remove, so the confirmation is informed. */
+  @Get('tenants/:id/deletion-preview')
+  async deletionPreview(@CurrentPrincipal() principal: Principal, @Param('id') id: string) {
+    return this.platform.deletionPreview(id, principal);
+  }
+
+  /**
+   * Delete an organisation completely. The caller has to echo the organisation's
+   * name in `confirm`; nothing is deleted on a near-miss, and the whole erasure
+   * plus its audit entry commits or rolls back as one unit.
+   */
+  @Delete('tenants/:id')
+  async delete(@CurrentPrincipal() principal: Principal, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.platform.purge(id, principal, {
+      confirm: body?.confirm === undefined ? undefined : String(body.confirm),
+      reason: body?.reason === undefined ? undefined : String(body.reason),
+    });
   }
 
   @Patch('tenants/:id')

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, normalize, resolve, sep } from 'node:path';
 import { CONFIG, ConfigService } from '../config/config.service';
 import { AppError } from '../common/errors';
@@ -28,6 +28,48 @@ export class StorageService {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, data, { mode: 0o600 });
     return { key, sha256 };
+  }
+
+  /**
+   * Erase every stored object belonging to a tenant, used when a platform
+   * administrator deletes an organisation. Deleting the database rows first
+   * leaves these files unreachable; this makes sure they are actually gone from
+   * disk rather than merely orphaned.
+   */
+  async purgeTenant(tenantId: string): Promise<{ removedFiles: number; removedBytes: number }> {
+    // The id comes from our own tenants table, but a bare uuid check keeps a
+    // crafted value from ever addressing a path outside the tenant's prefix.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tenantId)) {
+      throw AppError.forbidden('STORAGE_KEY_INVALID', 'Invalid tenant id');
+    }
+    const dir = this.resolvePath(tenantId);
+    if (this.config.values.storage.driver === 's3') {
+      // Production keeps objects in a bucket with a lifecycle rule on the tenant
+      // prefix; the SDK delete is out of scope for the embedded edition.
+      this.logger.warn(`S3 storage: objects under tenant prefix ${tenantId}/ are removed by the bucket lifecycle rule`);
+      return { removedFiles: 0, removedBytes: 0 };
+    }
+
+    const walk = async (path: string): Promise<{ files: number; bytes: number }> => {
+      let files = 0;
+      let bytes = 0;
+      for (const entry of await readdir(path, { withFileTypes: true })) {
+        const child = join(path, entry.name);
+        if (entry.isDirectory()) {
+          const nested = await walk(child);
+          files += nested.files;
+          bytes += nested.bytes;
+        } else {
+          files += 1;
+          bytes += (await stat(child)).size;
+        }
+      }
+      return { files, bytes };
+    };
+
+    const counted = await walk(dir).catch(() => ({ files: 0, bytes: 0 }));
+    await rm(dir, { recursive: true, force: true });
+    return { removedFiles: counted.files, removedBytes: counted.bytes };
   }
 
   async read(key: string): Promise<Buffer> {
