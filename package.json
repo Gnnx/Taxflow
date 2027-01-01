@@ -2,7 +2,7 @@
   "name": "taxflow-ai",
   "version": "1.3.2",
   "private": true,
-  "description": "TAXFLOW AI – Intelligent Tax Automation",
+  "description": "TAXFLOW AI \u2013 Intelligent Tax Automation",
   "workspaces": [
     "apps/web",
     "apps/api"
@@ -20,7 +20,8 @@
     "start": "node server.mjs",
     "reset:demo": "node scripts/reset-demo.mjs",
     "bundle": "node scripts/bundle.mjs",
-    "portable": "node scripts/portable.mjs"
+    "portable": "node scripts/portable.mjs",
+    "website": "node scripts/website.mjs"
   },
   "engines": {
     "node": ">=20"

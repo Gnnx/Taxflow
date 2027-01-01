@@ -72,9 +72,13 @@ export function writeZip(target, entries) {
       await write(Buffer.concat([local, name]));
       await write(payload);
 
+      // Unix permissions: a shell script has to stay executable after unzip on a
+      // Linux host, which reads the high 16 bits of externalFileAttributes. The
+      // "made by" field says Unix so those bits are not read as DOS attributes.
+      const isScript = /\.sh$/i.test(entry.name);
       const header = Buffer.alloc(46);
       header.writeUInt32LE(0x02014b50, 0);
-      header.writeUInt16LE(20, 4);
+      header.writeUInt16LE(0x0314, 4);
       header.writeUInt16LE(20, 6);
       header.writeUInt16LE(useDeflate ? 0x0800 : 0, 8);
       header.writeUInt16LE(useDeflate ? 8 : 0, 10);
@@ -84,6 +88,7 @@ export function writeZip(target, entries) {
       header.writeUInt32LE(payload.length, 20);
       header.writeUInt32LE(data.length, 24);
       header.writeUInt16LE(name.length, 28);
+      header.writeUInt32LE(((isScript ? 0o100755 : 0o100644) << 16) >>> 0, 38);
       header.writeUInt32LE(offset, 42);
 
       central.push(Buffer.concat([header, name]));

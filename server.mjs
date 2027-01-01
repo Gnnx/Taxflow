@@ -14,6 +14,7 @@
  *              JWT_SECRET, JWT_REFRESH_SECRET, SEED_DEMO
  */
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -34,6 +35,23 @@ if (!existsSync(apiEntry)) {
 if (!existsSync(path.join(webDir, '.next'))) {
   console.error('✖ apps/web/.next is missing. Run: npm run build');
   process.exit(1);
+}
+
+/**
+ * A host that runs `node server.mjs` with NODE_ENV=production and no secrets
+ * would otherwise die on boot ("JWT_ACCESS_SECRET ... >= 32 chars"). Generating
+ * them makes the first deploy one command, and the warning says what it costs:
+ * the secrets belong to this process, so a restart signs everyone out. Set
+ * JWT_ACCESS_SECRET / JWT_REFRESH_SECRET (START.sh writes them to .env) to keep
+ * sessions across restarts.
+ */
+if (process.env.NODE_ENV === 'production') {
+  const strong = (value) => typeof value === 'string' && value.length >= 32;
+  if (!strong(process.env.JWT_ACCESS_SECRET) || !strong(process.env.JWT_REFRESH_SECRET)) {
+    process.env.JWT_ACCESS_SECRET ||= randomBytes(32).toString('hex');
+    process.env.JWT_REFRESH_SECRET ||= randomBytes(32).toString('hex');
+    log('JWT secrets were not set: generated for this process, so a restart signs everyone out — set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET to keep sessions');
+  }
 }
 
 const children = [];

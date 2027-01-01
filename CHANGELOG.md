@@ -10,6 +10,34 @@ GitHub release.
 
 ## [Unreleased]
 
+_The app can now be uploaded and run as a website without building anything_
+
+### Added
+
+- **A ready-to-run website bundle.** `npm run website` produces
+  `artifacts/taxflow-ai-<version>-website.zip`: the compiled API, the compiled web app,
+  the production dependencies, `START.sh` / `START-WINDOWS.cmd`, `.env.example` and a
+  `README-WEBSITE.txt` that explains the whole deployment. A host unpacks it and runs
+  `node server.mjs` — no `npm install`, no build step, no Python. It is attached to every
+  release next to the Windows download (`Website bundle` workflow, on tags and by hand).
+- `docs/DEPLOY.md` gained a **Route 0** for that zip, and `.env.example` in the
+  repository root documents every variable a deployment can set.
+- **`GET /health` on the web app.** Hosts check one URL; this answers `200` with the
+  running version when the API behind it is healthy and `503` when it is not, so a load
+  balancer or a Render health check needs to know nothing about the two processes.
+- `npm run website` also keeps the archive's Unix modes, so `./START.sh` stays executable
+  after `unzip` on a Linux host.
+
+### Fixed
+
+- `server.mjs` no longer dies on a production boot without secrets: it generates
+  `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` for the process and says loudly that a
+  restart will sign everyone out. `START.sh` writes them to `.env` once instead.
+- `infra/docker-compose.yml`, `infra/render.yaml`, `infra/.env.example`, `README.md` and
+  `docs/DEPLOY.md` asked for `JWT_SECRET`, but the API reads `JWT_ACCESS_SECRET` — a
+  production container built from those files refused to start. The names now match the
+  code.
+
 ## [1.3.2] - 2027-01-01
 
 _Corporate details can be corrected by the platform administrator_
