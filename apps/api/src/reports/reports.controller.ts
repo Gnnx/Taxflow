@@ -22,8 +22,8 @@ export class ReportsController {
 
   @Require('report:read')
   @Get('reports/catalog')
-  catalog() {
-    return { items: this.reports.catalog() };
+  catalog(@CurrentPrincipal() principal: Principal) {
+    return { items: this.reports.catalog(principal.locale) };
   }
 
   @Require('report:read')

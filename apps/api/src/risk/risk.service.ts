@@ -3,6 +3,7 @@ import { DatabaseService } from '../db/database.service';
 import { AuditService } from '../audit/audit.service';
 import { PayrollService } from '../payroll/payroll.service';
 import { PropertyService } from '../property/property.service';
+import { RISK_NOTICE, localizeSignalText, riskAlertSummary } from './risk.localize';
 import { AppError } from '../common/errors';
 import { round2, toAmount } from '../common/money';
 import { Principal } from '../rbac/request-context';
@@ -301,7 +302,7 @@ export class RiskService {
           principal.tenantId,
           aggregate,
           band,
-          `${created} new possible inconsistenc${created === 1 ? 'y' : 'ies'} detected. Highest: ${top[0]?.title ?? 'n/a'}.`,
+          riskAlertSummary(created, (top[0] ? localizeSignalText(top[0], principal.locale).title : undefined), principal.locale),
         ],
       );
     }
@@ -339,7 +340,7 @@ export class RiskService {
       `select * from risk_signals where ${where.join(' and ')} order by score desc, detected_at desc limit 200`,
       values,
     );
-    return rows;
+    return rows.map((row) => localizeSignalText(row as never, principal.locale) as Record<string, unknown>);
   }
 
   async acknowledge(principal: Principal, id: string, note?: string) {
@@ -399,9 +400,8 @@ export class RiskService {
       bySeverity,
       band,
       score: aggregate,
-      top,
-      notice:
-        'These indicators point to possible inconsistencies that deserve review. They are not findings of wrongdoing and no penalty is applied automatically.',
+      top: (top as unknown[]).map((row) => localizeSignalText(row as never, principal.locale)),
+      notice: RISK_NOTICE[principal.locale === 'sq' ? 'sq' : 'en'],
     };
   }
 }

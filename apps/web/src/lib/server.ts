@@ -17,11 +17,16 @@ export function apiUrl(path: string): string {
 export async function apiServer<T>(path: string, init: RequestInit = {}): Promise<{ status: number; data: T | null }> {
   const jar = await cookies();
   const token = jar.get(ACCESS_COOKIE)?.value;
+  // The interface language is a cookie, so it has to travel with every server-side
+  // call: the API phrases its own text (assistant answers, notifications, risk
+  // explanations) and must speak the language the person is reading.
+  const locale = jar.get(LOCALE_COOKIE)?.value === 'en' ? 'en' : 'sq';
   try {
     const response = await fetch(apiUrl(path), {
       ...init,
       headers: {
         'content-type': 'application/json',
+        'x-locale': locale,
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(init.headers ?? {}),
       },

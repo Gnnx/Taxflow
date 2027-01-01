@@ -8,10 +8,18 @@ import { api, useAsync } from '@/lib/client';
 import { daysUntil, formatDate, formatMoney, taxLabel } from '@/lib/format';
 import type { Dashboard } from '@/lib/types';
 
+interface Plan {
+  totalOutstanding: number;
+  totalOverdue: number;
+  health: { score: number; band: 'GOOD' | 'WATCH' | 'AT_RISK'; reasons: { code: string; text: string }[] };
+  steps: { order: number; code: string; title: string; amount: number | null; dueDate: string | null }[];
+}
+
 export default function DashboardPage() {
   const { dict, locale } = useLocale();
   const { data, error, loading } = useAsync<Dashboard>(() => api<Dashboard>('/v1/reports/dashboard'), []);
   const signal = useAsync(() => api<{ openSignals: number; bySeverity: Record<string, number>; top: { id: string; title: string; severity: string; explanation: string }[] }>('/v1/risk/summary'), []);
+  const plan = useAsync<Plan>(() => api<Plan>('/v1/compliance/plan'), []);
 
   if (loading) {
     return (
@@ -59,6 +67,50 @@ export default function DashboardPage() {
       />
 
       <GettingStarted />
+
+      {plan.data ? (
+        <Card className="mt-4">
+          <CardHeader
+            title={dict.paymentPlan}
+            subtitle={dict.paymentPlanHint}
+            action={
+              <div className="flex items-center gap-2">
+                <Badge tone={plan.data.health.band === 'GOOD' ? 'ok' : plan.data.health.band === 'WATCH' ? 'warn' : 'danger'}>
+                  {dict.healthIndicator} {plan.data.health.score}/100
+                </Badge>
+                <Link href="/app/plan" className="text-xs font-medium text-brand hover:underline">
+                  {dict.seeAll}
+                </Link>
+              </div>
+            }
+          />
+          <div className="grid gap-4 px-4 py-4 md:grid-cols-3">
+            <div>
+              <p className="text-2xs uppercase tracking-wide text-muted">{locale === 'sq' ? 'Për të paguar' : 'To pay'}</p>
+              <p className="money mt-1 text-xl font-semibold text-ink">{formatMoney(plan.data.totalOutstanding, locale)}</p>
+              <p className="mt-1 text-2xs text-muted">
+                {locale === 'sq' ? 'Nga këto të vonuara' : 'Of which overdue'}: {formatMoney(plan.data.totalOverdue, locale)}
+              </p>
+            </div>
+            <div className="md:col-span-2">
+              <p className="text-2xs uppercase tracking-wide text-muted">{dict.planOrder}</p>
+              <ol className="mt-1 space-y-1.5">
+                {plan.data.steps.slice(0, 3).map((step) => (
+                  <li key={step.code} className="flex items-start gap-2 text-xs text-ink">
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand/10 text-[10px] font-semibold text-brand">
+                      {step.order}
+                    </span>
+                    <span className="min-w-0">
+                      {step.title}
+                      {step.amount !== null ? <span className="ml-1 text-muted">· {formatMoney(step.amount, locale)}</span> : null}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+        </Card>
+      ) : null}
 
       <Grid>
         <StatTile
@@ -190,8 +242,8 @@ export default function DashboardPage() {
             <p className="text-xs leading-relaxed text-muted">{dict.assistantHint}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {(locale === 'sq'
-                ? ['Sa kam për të paguar?', 'Sa TVSH mund të zbres?', 'Cili është afati i radhës?']
-                : ['What do I owe?', 'How much VAT can I deduct?', 'What is my next deadline?']
+                ? ['Çka duhet të paguaj tani dhe si ta mbaj shënimin mirë?', 'Sa kam për të paguar?', 'Sa TVSH mund të zbres?', 'Cili është afati i radhës?']
+                : ['What must I pay now to keep my record clean?', 'What do I owe?', 'How much VAT can I deduct?', 'What is my next deadline?']
               ).map((question) => (
                 <Link
                   key={question}

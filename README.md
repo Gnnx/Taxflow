@@ -174,13 +174,23 @@ The suite pins the documented benchmarks so a rule or rounding change is caught:
 | Property: €96,000 commercial at 0.2% | €192.00 |
 | Assistant grounding | invented figures rejected; locale-formatted money, dates and derived deltas accepted |
 
+### Payment plan and the internal health indicator
+
+`/app/plan` (and the compact card on `/app`) answers the question every owner asks: **what do I pay, in what order, and what keeps my record clean?** The plan is built only from the organisation's own rows — obligations (overdue first, then the next 30 days), VAT periods computed but never declared, documents waiting for approval, and open risk signals — and every step carries its amount, its due date and one sentence on the consequence. The assistant answers the same question (`PAYMENT_PLAN` intent) with the same figures.
+
+Alongside it the platform shows an **internal health indicator**, 0–100 with a band (`GOOD`, `WATCH`, `AT_RISK`) and the reasons pulling it down, each with its weight. It is TAXFLOW AI's own indicator: not a Tax Administration score, not a credit rating, and never sent anywhere. The screen says so, in both languages.
+
+### Language
+
+The interface, the assistant, notifications, risk signals, the report catalogue and the tax derivation are all served in the selected language. The web layer sends `x-locale` on every call; the API re-words stored records on read rather than rewriting history, so switching between Albanian and English never changes what was recorded.
+
 Every computation also keeps its own derivation: each step records the rule code,
 the legal reference and the expression that produced the figure, which is what the
 UI shows when you open a computation.
 
 ## 8. Screens
 
-`/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/getting-started` first-run guide · `/app/audit` hash-chained log · `/institution` aggregate institutional view · `/admin` platform console (see below).
+`/app` position · `/app/invoices` upload + review queue · `/app/invoices/[id]` field-by-field review with the original document beside it · `/app/tax` compute, history and full derivation · `/app/declarations` prepare → review → approve → submit · `/app/property-tax` properties, bills and variances · `/app/payroll` employees, runs, payslips · `/app/payments` obligations, instructions, authorisation · `/app/plan` payment plan and internal health indicator · `/app/risk` advisory indicators · `/app/assistant` grounded chat with an evidence panel · `/app/reports` catalogue and CSV export · `/app/settings` tenant, members, roles · `/app/getting-started` first-run guide · `/app/audit` hash-chained log · `/institution` aggregate institutional view · `/admin` platform console (see below).
 
 Albanian is the default language with English as a peer; the switch in the header
 persists in a cookie and the assistant answers in the chosen language.

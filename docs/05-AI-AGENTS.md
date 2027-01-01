@@ -64,6 +64,14 @@ The assistant is a **bounded ReAct loop**: maximum 6 tool calls, 12 s wall clock
 6. **Kill switch.** `feature_flags.ai_assistant`, `feature_flags.ai_extraction` disable the AI paths and fall back to manual/deterministic behaviour within one request.
 7. **PII minimisation.** Personal IDs and bank accounts are redacted before any external LLM call; local mode sees them because it never leaves the deployment.
 
+### 5.1 The payment-plan intent
+
+`PAYMENT_PLAN` answers the question a corporate actually asks: *what do I have to pay, in what order, and what keeps me out of trouble with the state?* It is detected from the question ("çka duhet të paguaj", "plan pagese", "how do I keep my score", "probleme me shtetin") **before** the narrower obligation and deadline intents, and it is answered from one tool call, `getPaymentPlan` → `GET /v1/compliance/plan`.
+
+The answer is deliberately ordered rather than summarised: overdue obligations first, then what falls due in the next 30 days, then unfiled periods, then documents awaiting approval, then open signals — each with its amount, its due date and one sentence on the consequence. It closes with the two habits that keep a record clean (never pass a due date, never leave invoices unapproved) and states the internal health indicator as *the platform's own*, scored 0–100 with the reasons that pull it down. The indicator is never described as a Tax Administration score, a credit rating or anything reported to a third party.
+
+Both composers implement this intent — `apps/api/src/assistant/compose.ts` and `services/ai/app/assistant.py` — because the API falls back to its own composer when the AI service is unavailable or an answer fails the grounding check. Both write in the request locale, and every figure in the answer comes from the plan bundle so the grounding check can verify it (including `health.scale`, the denominator of "87/100").
+
 ## 6. Model strategy
 
 | Task | Local (default, no key) | Hosted upgrade |

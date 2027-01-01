@@ -63,7 +63,7 @@ export class TaxController {
   @Require('tax:compute')
   @Get('tax/computations/:id')
   async get(@CurrentPrincipal() principal: Principal, @Param('id') id: string) {
-    return this.tax.getComputation(principal.tenantId, id);
+    return this.tax.getComputation(principal.tenantId, id, principal.locale);
   }
 
   @Get('tax/position')

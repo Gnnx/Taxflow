@@ -8,19 +8,12 @@ import { RiskService } from '../risk/risk.service';
 import { ObligationsService } from '../payments/obligations.service';
 import { AppError } from '../common/errors';
 import { formatMoney, round2, toAmount } from '../common/money';
-import { formatDateFor } from '../common/dates';
 import { ungroundedNumbers } from './grounding';
+import { ASSISTANT_NOTICE, AssistantIntent, composeAnswer } from './compose';
+import { ComplianceService } from '../compliance/compliance.service';
 import { Principal } from '../rbac/request-context';
 
-type Intent =
-  | 'OBLIGATIONS_TOTAL'
-  | 'VAT_DEDUCTIBLE'
-  | 'NEXT_DEADLINE'
-  | 'INCONSISTENCIES'
-  | 'PREPARE_DECLARATION'
-  | 'EXPLAIN_CHANGE'
-  | 'RULE_LOOKUP'
-  | 'GENERAL';
+type Intent = AssistantIntent;
 
 interface ToolCall {
   tool: string;
@@ -59,11 +52,23 @@ export class AssistantService {
     private readonly tax: TaxService,
     private readonly risk: RiskService,
     private readonly obligations: ObligationsService,
+    private readonly compliance: ComplianceService,
     private readonly audit: AuditService,
   ) {}
 
   private detectIntent(question: string): Intent {
     const q = question.toLowerCase();
+    // "What do I have to pay, in what order, to stay clean" — checked first: it
+    // shares words with the obligation and deadline questions but wants the plan.
+    if (
+      /(plan.*(pages|pay))|((cfar|çfar|sa|kur|si).*(paguaj|paguash|paguajm))|(rendi i pagesave)|(radh|rend).*(pages|paguaj)/.test(q) ||
+      /(score|pik|shen|shën|health|renditj).*(mbaj|mire|mirë|rrit|ule|shtet)/.test(q) ||
+      /(shtet|shteti|gjob|penaliz|probleme)/.test(q) ||
+      /(keep|improve|protect).*(score|rating|record)/.test(q) ||
+      /(payment plan|compliance plan|stay compliant|avoid penalties)/.test(q)
+    ) {
+      return 'PAYMENT_PLAN';
+    }
     if (/(inconsisten|irregular|anomal|duplicate|risk|suspicious|parregull|dublikat|gabim)/.test(q)) return 'INCONSISTENCIES';
     if (/(deadline|due|when.*(pay|file)|afat|kur duhet)/.test(q)) return 'NEXT_DEADLINE';
     if (/(deduct|input vat|credit).*(vat)|(vat|tvsh).*(deduct|credit|zbrit|zbres)/.test(q)) return 'VAT_DEDUCTIBLE';
@@ -153,8 +158,7 @@ export class AssistantService {
       model,
       provider,
       intent,
-      notice:
-        'This answer is generated from your own records and the active rule pack. It is computational assistance, not legal or tax advice.',
+      notice: ASSISTANT_NOTICE[principal.locale],
     };
   }
 
@@ -193,6 +197,8 @@ export class AssistantService {
   /* ------------------------------------------------------------------ tools -- */
 
   private async gather(principal: Principal, intent: Intent, question: string) {
+    const sq = principal.locale === 'sq';
+    const money = (value: number) => formatMoney(value, principal.locale);
     const toolTrace: ToolCall[] = [];
     const now = new Date();
     const year = now.getUTCFullYear();
@@ -202,7 +208,12 @@ export class AssistantService {
 
     const position = await this.tax.position(principal.tenantId, year, month);
     context.position = position;
-    toolTrace.push({ tool: 'getTaxPosition', resultSummary: `Outstanding ${formatMoney(position.obligations.outstanding)} across ${position.obligations.count} obligations` });
+    toolTrace.push({
+      tool: 'getTaxPosition',
+      resultSummary: sq
+        ? `${money(position.obligations.outstanding)} detyrime të hapura në ${position.obligations.count} zëra`
+        : `Outstanding ${money(position.obligations.outstanding)} across ${position.obligations.count} obligations`,
+    });
 
     const obligations = await this.obligations.listForTenant(principal.tenantId, { limit: 50 });
     context.obligations = obligations.map((o) => ({
@@ -213,7 +224,7 @@ export class AssistantService {
       dueDate: o.due_date,
       status: o.status,
     }));
-    toolTrace.push({ tool: 'getObligations', resultSummary: `${obligations.length} obligations returned` });
+    toolTrace.push({ tool: 'getObligations', resultSummary: sq ? `${obligations.length} detyrime të lexuara` : `${obligations.length} obligations returned` });
 
     if (intent === 'OBLIGATIONS_TOTAL' || intent === 'GENERAL' || intent === 'PREPARE_DECLARATION') {
       const totalsByType = new Map<string, number>();
@@ -243,7 +254,9 @@ export class AssistantService {
       for (const c of vatComputation.result.citations) ruleCodes.add(c.code);
       toolTrace.push({
         tool: 'computeVat',
-        resultSummary: `Output ${formatMoney(Number(vatComputation.result.meta.outputVat))}, deductible input ${formatMoney(Number(vatComputation.result.meta.inputVat))}`,
+        resultSummary: sq
+          ? `TVSH e dalë ${money(Number(vatComputation.result.meta.outputVat))}, e zbritshme ${money(Number(vatComputation.result.meta.inputVat))}`
+          : `Output ${money(Number(vatComputation.result.meta.outputVat))}, deductible input ${money(Number(vatComputation.result.meta.inputVat))}`,
       });
     }
 
@@ -258,7 +271,7 @@ export class AssistantService {
       const pack = await this.rules.activeForToday();
       ruleCodes.add('VAT_FILING_DEADLINE');
       if (pack.has('PIT_ANNUAL_DEADLINE')) ruleCodes.add('PIT_ANNUAL_DEADLINE');
-      toolTrace.push({ tool: 'getDeadlines', resultSummary: `${deadlines.length} upcoming obligations` });
+      toolTrace.push({ tool: 'getDeadlines', resultSummary: sq ? `${deadlines.length} afate të ardhshme` : `${deadlines.length} upcoming obligations` });
     }
 
     if (intent === 'INCONSISTENCIES') {
@@ -271,7 +284,7 @@ export class AssistantService {
         explanation: s.explanation,
         score: Number(s.score),
       }));
-      toolTrace.push({ tool: 'getRiskSignals', resultSummary: `${signals.length} open signals` });
+      toolTrace.push({ tool: 'getRiskSignals', resultSummary: sq ? `${signals.length} sinjale të hapura` : `${signals.length} open signals` });
     }
 
     if (intent === 'EXPLAIN_CHANGE') {
@@ -293,7 +306,10 @@ export class AssistantService {
       for (const d of detailed) {
         for (const citation of (d.result as { citations?: { code: string }[] }).citations ?? []) ruleCodes.add(citation.code);
       }
-      toolTrace.push({ tool: 'compareComputations', resultSummary: `Compared ${detailed.length} VAT periods` });
+      toolTrace.push({
+        tool: 'compareComputations',
+        resultSummary: sq ? `U krahasuan ${detailed.length} periudha TVSH` : `Compared ${detailed.length} VAT periods`,
+      });
     }
 
     if (intent === 'RULE_LOOKUP' || intent === 'GENERAL') {
@@ -313,7 +329,20 @@ export class AssistantService {
         verification: r.verification,
       }));
       for (const r of matched) ruleCodes.add(r.code);
-      toolTrace.push({ tool: 'searchRules', resultSummary: `${matched.length} rules matched` });
+      toolTrace.push({ tool: 'searchRules', resultSummary: sq ? `${matched.length} rregulla u përputhën` : `${matched.length} rules matched` });
+    }
+
+    if (intent === 'PAYMENT_PLAN') {
+      const plan = await this.compliance.plan(principal.tenantId, principal.locale);
+      context.plan = plan;
+      ruleCodes.add('VAT_FILING_DEADLINE');
+      if (plan.health.unfiledPeriods.length) ruleCodes.add('VAT_FILING_DEADLINE');
+      toolTrace.push({
+        tool: 'getPaymentPlan',
+        resultSummary: sq
+          ? `${money(plan.totalOutstanding)} për pagesë, shëndet ${plan.health.score}/100`
+          : `${money(plan.totalOutstanding)} to pay, health ${plan.health.score}/100`,
+      });
     }
 
     const pack = await this.rules.activeForToday();
@@ -372,128 +401,7 @@ export class AssistantService {
   /* --------------------------------------------------------------- composer -- */
 
   private compose(intent: Intent, context: Record<string, unknown>, principal: Principal): string {
-    const money = (n: unknown) => formatMoney(Number(n ?? 0), principal.locale);
-    const position = context.position as Record<string, unknown>;
-    const obligations = (context.obligations ?? []) as { taxType: string; balance: number; dueDate: string; status: string }[];
-
-    switch (intent) {
-      case 'OBLIGATIONS_TOTAL': {
-        const totals = (context.totalsByType ?? {}) as Record<string, number>;
-        const open = obligations.filter((o) => o.balance > 0 && o.status !== 'SETTLED');
-        if (!open.length) {
-          return `You have no outstanding tax obligations recorded right now. The last recorded position shows ${money(0)} due, and every obligation on file is settled. If you have filed something outside TAXFLOW AI, add it under Payments so the picture stays complete.`;
-        }
-        const parts = Object.entries(totals).map(([type, amount]) => `${type}: ${money(amount)}`);
-        const next = open.slice().sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
-        return [
-          `You currently owe ${money(open.reduce((a, o) => a + o.balance, 0))} in total.`,
-          ``,
-          ...parts.map((p) => `• ${p}`),
-          ``,
-          `The nearest due date is ${next.dueDate} (${next.taxType}, ${money(next.balance)}). Open Payments to generate a payment instruction, and authorise it when you are ready — the platform never moves money without your explicit authorisation.`,
-        ].join('\n');
-      }
-      case 'VAT_DEDUCTIBLE': {
-        const vat = (context.vat ?? {}) as Record<string, number | string>;
-        return [
-          `For the current period (${vat.period}) you can deduct ${money(vat.inputVat)} of input VAT.`,
-          ``,
-          `• Output VAT on your sales: ${money(vat.outputVat)}`,
-          `• Deductible input VAT on purchases: ${money(vat.inputVat)}`,
-          `• Non-deductible VAT excluded: ${money(vat.blockedVat)}`,
-          `• Net VAT payable: ${money(vat.payable)}${Number(vat.credit) > 0 ? ` (credit carried forward: ${money(vat.credit)})` : ''}`,
-          ``,
-          `Input VAT is only deductible on a valid invoice from a VAT-registered supplier. Purchases categorised as representation or passenger vehicles are excluded automatically. The next filing date is ${vat.dueDate ?? 'set by the VAT filing rule'}.`,
-        ].join('\n');
-      }
-      case 'NEXT_DEADLINE': {
-        const deadlines = (context.deadlines ?? []) as { taxType: string; amount: number; dueDate: string; daysRemaining: number }[];
-        if (!deadlines.length) return 'No open obligations with a due date are recorded. Once a period is computed or a payroll run is posted, its deadline appears here.';
-        const next = deadlines[0];
-        const when = (value: string) => formatDateFor(value, principal.locale);
-        const timing = (days: number) =>
-          days < 0
-            ? `${Math.abs(days)} ${principal.locale === 'sq' ? 'ditë me vonesë' : 'days overdue'}`
-            : `${days} ${principal.locale === 'sq' ? 'ditë të mbetura' : 'days left'}`;
-        return [
-          `Your next deadline is ${when(next.dueDate)} — ${next.taxType} of ${money(next.amount)}, ${timing(next.daysRemaining)}.`,
-          ``,
-          ...deadlines.slice(1, 4).map((d) => `• ${when(d.dueDate)}: ${d.taxType} ${money(d.amount)} (${timing(d.daysRemaining)})`),
-          ``,
-          `Deadlines come from the versioned rule pack, not from a reminder someone typed in. You will also see them under Notifications.`,
-        ].join('\n');
-      }
-      case 'INCONSISTENCIES': {
-        const signals = (context.signals ?? []) as { title: string; severity: string; explanation: string }[];
-        if (!signals.length) return 'No possible inconsistencies are open right now. I checked duplicates, VAT patterns, margins, payroll consistency and document timing.';
-        return [
-          `I found ${signals.length} item(s) worth reviewing. These are indicators of possible inconsistency, not findings of wrongdoing.`,
-          ``,
-          ...signals.slice(0, 4).map((s, i) => `${i + 1}. ${s.title} (${s.severity})\n   ${s.explanation}`),
-          ``,
-          `Open the Risk page to acknowledge each one, or correct the underlying record and re-scan.`,
-        ].join('\n');
-      }
-      case 'PREPARE_DECLARATION': {
-        return [
-          `I can prepare the draft, but a person must approve and file it.`,
-          ``,
-          `What I would use: the VAT computation for the current period, every approved invoice and the rule pack in force. Your outstanding obligations total ${money(position?.obligations ? (position.obligations as Record<string, unknown>).outstanding : 0)}.`,
-          ``,
-          `Go to Declarations → Prepare, choose the period, then review the derivation line by line. The declaration is created in DRAFT; approving and submitting are separate, audited steps.`,
-        ].join('\n');
-      }
-      case 'EXPLAIN_CHANGE': {
-        const comparison = (context.comparison ?? []) as { period: string; result: { totalDue: number; meta: Record<string, number> } }[];
-        if (comparison.length < 2) {
-          return 'There is only one VAT computation on record, so I have nothing to compare against yet. Once a second period is computed I can attribute the change to sales, deductible purchases or rate effects.';
-        }
-        const [latest, previous] = comparison;
-        const when = (value: string) => formatDateFor(value, principal.locale);
-        const delta = round2(latest.result.totalDue - previous.result.totalDue);
-        const direction = delta >= 0 ? (principal.locale === 'sq' ? 'u rrit' : 'rose') : principal.locale === 'sq' ? 'u ul' : 'fell';
-        const outputDelta = round2(Number(latest.result.meta.outputVat ?? 0) - Number(previous.result.meta.outputVat ?? 0));
-        const inputDelta = round2(Number(latest.result.meta.inputVat ?? 0) - Number(previous.result.meta.inputVat ?? 0));
-        return [
-          `Your VAT liability ${direction} by ${money(Math.abs(delta))} between ${when(previous.period)} and ${when(latest.period)}.`,
-          ``,
-          `• Output VAT moved by ${money(Math.abs(outputDelta))} — this follows your sales volume and their VAT categories.`,
-          `• Deductible input VAT moved by ${money(Math.abs(inputDelta))} — a rise here reduces what you pay.`,
-          `• Net effect: ${money(latest.result.totalDue)} payable for ${when(latest.period)} versus ${money(previous.result.totalDue)} for ${when(previous.period)}.`,
-          ``,
-          `Rates themselves did not change inside this comparison; both periods were computed with the same rule pack. If sales were flat and the number still moved, check for purchases that lost deductibility (for example representation expenses).`,
-        ].join('\n');
-      }
-      case 'RULE_LOOKUP': {
-        const matched = (context.rules ?? []) as { code: string; description: string; value: unknown; legalReference: string; verification: string }[];
-        if (!matched.length) {
-          return 'I could not match that to a rule in the active pack. Ask about VAT rates, income tax brackets, pension contributions, property tax rates or filing deadlines, or open the rule catalogue to browse them.';
-        }
-        return [
-          `Here is what the active rule pack says:`,
-          ``,
-          ...matched.slice(0, 5).map(
-            (r) => `• ${r.code}: ${r.description} — ${r.legalReference} (${r.verification === 'LEGALLY_VERIFIED' ? 'verified' : 'pending legal review'})`,
-          ),
-          ``,
-          `I only quote rules that exist in the pack. Where a value is still pending legal review, the platform marks it wherever the figure appears.`,
-        ].join('\n');
-      }
-      default: {
-        const outstanding = position?.obligations ? (position.obligations as Record<string, unknown>).outstanding : 0;
-        return [
-          `Here is your position as of today:`,
-          ``,
-          `• Outstanding obligations: ${money(outstanding)}`,
-          `• Revenue year to date: ${money(position?.revenueYtd)}`,
-          `• Expenses year to date: ${money(position?.expensesYtd)}`,
-          `• VAT position year to date: ${money(position?.vatPositionYtd)}`,
-          `• Open possible inconsistencies: ${String(position?.openRiskSignals ?? 0)}`,
-          ``,
-          `You can ask me about what you owe, deductible VAT, your next deadline, inconsistencies in your documents, or why a figure changed.`,
-        ].join('\n');
-      }
-    }
+    return composeAnswer(intent, context, principal.locale);
   }
 
   async conversations(principal: Principal) {

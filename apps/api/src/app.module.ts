@@ -20,6 +20,7 @@ import { AssistantModule } from './assistant/assistant.module';
 import { ReportsModule } from './reports/reports.module';
 import { InstitutionModule } from './institution/institution.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ComplianceModule } from './compliance/compliance.module';
 import { JobsModule } from './jobs/jobs.module';
 import { AiModule } from './ai/ai.module';
 import { StorageModule } from './storage/storage.module';
@@ -46,6 +47,7 @@ import { HealthController } from './health.controller';
     DeclarationsModule,
     PaymentsModule,
     RiskModule,
+    ComplianceModule,
     AssistantModule,
     ReportsModule,
     InstitutionModule,
